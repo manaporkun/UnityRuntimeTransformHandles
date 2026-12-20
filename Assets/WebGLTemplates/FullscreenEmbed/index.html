@@ -15,9 +15,31 @@
         background: #101214;
       }
 
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
       #unity-container {
         position: fixed;
         inset: 0;
+      }
+
+      #unity-container:has(#unity-canvas:focus-visible)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 15;
+        box-shadow: inset 0 0 0 3px #4ad5c7, inset 0 0 0 6px #101214;
       }
 
       #unity-canvas {
@@ -25,6 +47,11 @@
         height: 100%;
         display: block;
         background: {{{ BACKGROUND_FILENAME ? "'url(\"Build/" + BACKGROUND_FILENAME.replace(/"/g, '%22') + "\") center / cover'" : BACKGROUND_COLOR }}};
+      }
+
+      #unity-canvas:focus-visible {
+        outline: 3px solid #4ad5c7;
+        outline-offset: -3px;
       }
 
       #unity-loading {
@@ -63,15 +90,18 @@
     </style>
   </head>
   <body>
-    <div id="unity-container">
-      <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
+    <main id="unity-container">
+      <h1 class="sr-only">{{{ PRODUCT_NAME }}}</h1>
+      <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="0" role="application" aria-label="{{{ PRODUCT_NAME.replace(/&/g, '&amp;').replace(/"/g, '&quot;') }}} interactive 3D viewport">
+        Interactive 3D runtime transform handles demo. WebGL and JavaScript are required to run this viewport. Controls: left-click to select targets, Shift+click to add targets to a group, right-click to remove a target, drag handles to transform, middle-drag to orbit the camera, and scroll to zoom.
+      </canvas>
       <div id="unity-loading">
         <div id="unity-progress-track">
           <div id="unity-progress-fill"></div>
         </div>
       </div>
       <div id="unity-warning"></div>
-    </div>
+    </main>
     <script src="Build/{{{ LOADER_FILENAME }}}"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
