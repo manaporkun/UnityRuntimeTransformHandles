@@ -279,6 +279,8 @@ namespace TransformHandles.Tests
         {
             var handle = _manager.CreateHandle(NewObject("target").transform);
             var group = _manager.GetGroup(handle);
+            var initialSpace = handle.Space;
+            var toggledSpace = initialSpace == Space.World ? Space.Self : Space.World;
             _manager.RequiredShortcutModifier = ShortcutModifier.Alt;
 
             // Bare keys must be ignored while Alt is required.
@@ -288,7 +290,7 @@ namespace TransformHandles.Tests
             PressShortcut(KeyCode.X);
             PressShortcut(KeyCode.Z);
             Assert.AreEqual(HandleType.Position, handle.Type);
-            Assert.AreEqual(Space.Self, handle.Space);
+            Assert.AreEqual(initialSpace, handle.Space);
             Assert.IsFalse(group.IsOriginOnCenter);
 
             // LeftAlt satisfies Alt.
@@ -301,6 +303,9 @@ namespace TransformHandles.Tests
 
             PressShortcut(KeyCode.W, KeyCode.LeftAlt);
             Assert.AreEqual(HandleType.Position, handle.Type);
+
+            PressShortcut(KeyCode.X, KeyCode.LeftAlt);
+            Assert.AreEqual(toggledSpace, handle.Space);
         }
 
         [Test]
@@ -342,6 +347,8 @@ namespace TransformHandles.Tests
                 _manager.Settings = settings;
                 var handle = _manager.CreateHandle(NewObject("target").transform);
                 var group = _manager.GetGroup(handle);
+                var initialSpace = handle.Space;
+                var toggledSpace = initialSpace == Space.World ? Space.Self : Space.World;
 
                 _manager.PositionKey = KeyCode.F1;
                 _manager.RotationKey = KeyCode.F2;
@@ -355,7 +362,7 @@ namespace TransformHandles.Tests
                 PressShortcut(KeyCode.X);
                 PressShortcut(KeyCode.Z);
                 Assert.AreEqual(HandleType.Position, handle.Type);
-                Assert.AreEqual(Space.Self, handle.Space);
+                Assert.AreEqual(initialSpace, handle.Space);
                 Assert.IsFalse(group.IsOriginOnCenter);
 
                 // New bindings must trigger every action.
@@ -368,7 +375,7 @@ namespace TransformHandles.Tests
                 PressShortcut(KeyCode.F1);
                 Assert.AreEqual(HandleType.Position, handle.Type);
                 PressShortcut(KeyCode.F5);
-                Assert.AreEqual(Space.World, handle.Space);
+                Assert.AreEqual(toggledSpace, handle.Space);
                 PressShortcut(KeyCode.F6);
                 Assert.IsTrue(group.IsOriginOnCenter);
 
