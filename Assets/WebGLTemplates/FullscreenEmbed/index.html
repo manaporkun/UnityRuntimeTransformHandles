@@ -24,6 +24,7 @@
         width: 100%;
         height: 100%;
         display: block;
+        touch-action: pinch-zoom;
         background: {{{ BACKGROUND_FILENAME ? "'url(\"Build/" + BACKGROUND_FILENAME.replace(/"/g, '%22') + "\") center / cover'" : BACKGROUND_COLOR }}};
       }
 
@@ -56,6 +57,9 @@
         left: 50%;
         top: 16px;
         transform: translateX(-50%);
+        width: max-content;
+        max-width: min(640px, calc(100% - 32px));
+        box-sizing: border-box;
         z-index: 20;
         color: #111;
         font-family: Arial, sans-serif;
@@ -95,13 +99,6 @@
             }
           }, 5000);
         }
-      }
-
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        var meta = document.createElement("meta");
-        meta.name = "viewport";
-        meta.content = "width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes";
-        document.head.appendChild(meta);
       }
 
       var config = {
