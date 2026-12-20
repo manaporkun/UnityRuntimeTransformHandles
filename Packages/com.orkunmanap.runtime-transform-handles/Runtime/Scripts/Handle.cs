@@ -194,7 +194,15 @@ namespace TransformHandles
         public Vector3 scaleSnap { get => ScaleSnap; set => ScaleSnap = value; }
 
         /// <summary>Whether the handle keeps a constant size on screen regardless of camera distance.</summary>
-        public bool AutoScale { get => _autoScale; set => _autoScale = value; }
+        public bool AutoScale
+        {
+            get => _autoScale;
+            set
+            {
+                _autoScale = value;
+                InvalidateAutoScaleCache();
+            }
+        }
 
         /// <inheritdoc cref="AutoScale"/>
         [Obsolete("Use AutoScale instead.")]
@@ -211,7 +219,23 @@ namespace TransformHandles
         private RotationHandle RotationHandle { get; set; }
         private ScaleHandle ScaleHandle { get; set; }
 
+        private bool _autoScaleCacheValid;
+        private Camera _lastAutoScaleCamera;
+        private Vector3 _lastAutoScaleCameraPosition;
+        private Vector3 _lastAutoScaleCameraForward;
+        private float _lastAutoScaleNearClipPlane;
+        private float _lastAutoScaleFieldOfView;
+        private int _lastAutoScaleScreenHeight;
+        private Vector3 _lastAutoScaleHandlePosition;
+        private float _lastAutoScaleSizeInPixels;
+
         private static TransformHandleManager Manager => TransformHandleManager.Instance;
+
+        private void InvalidateAutoScaleCache()
+        {
+            _autoScaleCacheValid = false;
+            _lastAutoScaleCamera = null;
+        }
 
         protected virtual void Awake()
         {
@@ -225,6 +249,7 @@ namespace TransformHandles
         protected virtual void OnEnable()
         {
             HandleCamera = Manager.MainCamera;
+            InvalidateAutoScaleCache();
         }
 
         protected virtual void OnDisable()
@@ -259,7 +284,39 @@ namespace TransformHandles
             UpdateHandleTransformation();
 
             if (!AutoScale || HandleCamera == null) return;
-            transform.PreserveScaleOnScreen(HandleCamera.fieldOfView, autoScaleSizeInPixels, HandleCamera);
+
+            var cameraTransform = HandleCamera.transform;
+            var cameraPosition = cameraTransform.position;
+            var cameraForward = cameraTransform.forward;
+            var nearClipPlane = HandleCamera.nearClipPlane;
+            var fieldOfView = HandleCamera.fieldOfView;
+            var screenHeight = Screen.height;
+            var handlePosition = transform.position;
+
+            if (_autoScaleCacheValid
+                && ReferenceEquals(_lastAutoScaleCamera, HandleCamera)
+                && _lastAutoScaleCameraPosition == cameraPosition
+                && _lastAutoScaleCameraForward == cameraForward
+                && _lastAutoScaleNearClipPlane == nearClipPlane
+                && _lastAutoScaleFieldOfView == fieldOfView
+                && _lastAutoScaleScreenHeight == screenHeight
+                && _lastAutoScaleHandlePosition == handlePosition
+                && _lastAutoScaleSizeInPixels == autoScaleSizeInPixels)
+            {
+                return;
+            }
+
+            transform.PreserveScaleOnScreen(fieldOfView, autoScaleSizeInPixels, HandleCamera);
+
+            _autoScaleCacheValid = true;
+            _lastAutoScaleCamera = HandleCamera;
+            _lastAutoScaleCameraPosition = cameraPosition;
+            _lastAutoScaleCameraForward = cameraForward;
+            _lastAutoScaleNearClipPlane = nearClipPlane;
+            _lastAutoScaleFieldOfView = fieldOfView;
+            _lastAutoScaleScreenHeight = screenHeight;
+            _lastAutoScaleHandlePosition = handlePosition;
+            _lastAutoScaleSizeInPixels = autoScaleSizeInPixels;
         }
 
         /// <summary>
@@ -270,6 +327,7 @@ namespace TransformHandles
         {
             Pivot = targetTransform;
             transform.position = targetTransform.position;
+            InvalidateAutoScaleCache();
 
             CreateHandles();
         }
@@ -280,6 +338,7 @@ namespace TransformHandles
         public virtual void Disable()
         {
             Pivot = null;
+            InvalidateAutoScaleCache();
             Clear();
         }
 
@@ -344,14 +403,18 @@ namespace TransformHandles
         {
             if (!Pivot) return;
 
-            transform.position = Pivot.position;
-            if (Space == Space.Self || Type == HandleType.Scale)
+            var targetPosition = Pivot.position;
+            if (transform.position != targetPosition)
             {
-                transform.rotation = Pivot.rotation;
+                transform.position = targetPosition;
             }
-            else
+
+            var targetRotation = Space == Space.Self || Type == HandleType.Scale
+                ? Pivot.rotation
+                : Quaternion.identity;
+            if (transform.rotation != targetRotation)
             {
-                transform.rotation = Quaternion.identity;
+                transform.rotation = targetRotation;
             }
         }
 
@@ -434,6 +497,7 @@ namespace TransformHandles
             {
                 handleScaleMultiplier = Mathf.Clamp(value, 0.1f, 10f);
                 ApplyScale();
+                InvalidateAutoScaleCache();
             }
         }
 
@@ -444,7 +508,11 @@ namespace TransformHandles
         public float AutoScaleSizeInPixels
         {
             get => autoScaleSizeInPixels;
-            set => autoScaleSizeInPixels = Mathf.Max(1f, value);
+            set
+            {
+                autoScaleSizeInPixels = Mathf.Max(1f, value);
+                InvalidateAutoScaleCache();
+            }
         }
 
         /// <summary>
@@ -466,6 +534,7 @@ namespace TransformHandles
 
             handleScaleMultiplier = settings.HandleScale;
             ApplyScale();
+            InvalidateAutoScaleCache();
         }
 
         /// <summary>
