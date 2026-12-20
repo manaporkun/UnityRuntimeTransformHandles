@@ -36,12 +36,26 @@
         pointer-events: none;
       }
 
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
       #unity-progress-track {
         width: 100%;
-        height: 8px;
+        height: 10px;
+        box-sizing: border-box;
         border-radius: 999px;
         overflow: hidden;
-        background: rgba(255, 255, 255, 0.18);
+        background: #1f2428;
+        border: 1px solid #636970;
       }
 
       #unity-progress-fill {
@@ -57,8 +71,61 @@
         top: 16px;
         transform: translateX(-50%);
         z-index: 20;
+        width: min(560px, calc(100vw - 32px));
         color: #111;
         font-family: Arial, sans-serif;
+        pointer-events: none;
+      }
+
+      .unity-banner {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 12px;
+        margin-top: 8px;
+        border-radius: 8px;
+        color: #111;
+        font-size: 14px;
+        line-height: 1.4;
+        pointer-events: auto;
+      }
+
+      .unity-banner--error {
+        background: #ff6161;
+      }
+
+      .unity-banner--warning {
+        background: #ffd166;
+      }
+
+      .unity-banner-message {
+        flex: 1 1 auto;
+        word-break: break-word;
+      }
+
+      .unity-banner-dismiss {
+        flex: 0 0 auto;
+        min-width: 24px;
+        min-height: 24px;
+        padding: 0 4px;
+        border: 1px solid rgba(17, 17, 17, 0.45);
+        border-radius: 4px;
+        background: transparent;
+        color: #111;
+        font-size: 16px;
+        font-weight: bold;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .unity-banner-dismiss:hover {
+        background: rgba(17, 17, 17, 0.12);
+      }
+
+      .unity-banner-dismiss:focus-visible {
+        outline: 2px solid #111;
+        outline-offset: 2px;
       }
     </style>
   </head>
@@ -66,35 +133,110 @@
     <div id="unity-container">
       <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
       <div id="unity-loading">
-        <div id="unity-progress-track">
+        <div
+          id="unity-progress-track"
+          role="progressbar"
+          aria-label="Loading application"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
           <div id="unity-progress-fill"></div>
         </div>
       </div>
-      <div id="unity-warning"></div>
+      <div id="unity-loading-status" class="sr-only" role="status" aria-live="polite"></div>
+      <div id="unity-warning">
+        <div id="unity-warning-status" role="status" aria-live="polite"></div>
+        <div id="unity-warning-alert" role="alert" aria-live="assertive"></div>
+      </div>
     </div>
     <script src="Build/{{{ LOADER_FILENAME }}}"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
       var loadingElement = document.querySelector("#unity-loading");
+      var progressTrackElement = document.querySelector("#unity-progress-track");
       var progressElement = document.querySelector("#unity-progress-fill");
-      var warningElement = document.querySelector("#unity-warning");
+      var loadingStatusElement = document.querySelector("#unity-loading-status");
+      var warningStatusElement = document.querySelector("#unity-warning-status");
+      var warningAlertElement = document.querySelector("#unity-warning-alert");
+      var lastAnnouncedProgress = 0;
+
+      loadingStatusElement.textContent = "Loading application";
 
       function unityShowBanner(message, type) {
-        var div = document.createElement("div");
-        div.textContent = message;
-        div.style.padding = "8px 12px";
-        div.style.marginTop = "8px";
-        div.style.borderRadius = "8px";
-        div.style.background = type === "error" ? "#ff6161" : "#ffd166";
-        warningElement.appendChild(div);
+        var isError = type === "error";
+        var targetContainer = isError ? warningAlertElement : warningStatusElement;
+        var banner = document.createElement("div");
+        banner.className = "unity-banner " + (isError ? "unity-banner--error" : "unity-banner--warning");
 
-        if (type !== "error") {
-          setTimeout(function() {
-            if (div.parentNode === warningElement) {
-              warningElement.removeChild(div);
-            }
-          }, 5000);
+        var textElement = document.createElement("span");
+        textElement.className = "unity-banner-message";
+        textElement.textContent = String(message);
+        banner.appendChild(textElement);
+
+        var dismissButton = document.createElement("button");
+        dismissButton.type = "button";
+        dismissButton.className = "unity-banner-dismiss";
+        dismissButton.setAttribute("aria-label", "Dismiss message");
+        dismissButton.innerHTML = "&times;";
+        banner.appendChild(dismissButton);
+
+        var dismissTimer = null;
+        var dismissed = false;
+        var isHovered = false;
+        var isFocused = false;
+
+        function clearDismissTimer() {
+          if (dismissTimer !== null) {
+            clearTimeout(dismissTimer);
+            dismissTimer = null;
+          }
         }
+
+        function removeBanner() {
+          if (dismissed) {
+            return;
+          }
+          dismissed = true;
+          clearDismissTimer();
+          if (banner.parentNode === targetContainer) {
+            targetContainer.removeChild(banner);
+          }
+        }
+
+        function scheduleDismiss() {
+          if (isError || dismissed || isHovered || isFocused) {
+            return;
+          }
+          clearDismissTimer();
+          dismissTimer = setTimeout(removeBanner, 5000);
+        }
+
+        dismissButton.addEventListener("click", removeBanner);
+
+        if (!isError) {
+          banner.addEventListener("mouseenter", function() {
+            isHovered = true;
+            clearDismissTimer();
+          });
+          banner.addEventListener("mouseleave", function() {
+            isHovered = false;
+            scheduleDismiss();
+          });
+          banner.addEventListener("focusin", function() {
+            isFocused = true;
+            clearDismissTimer();
+          });
+          banner.addEventListener("focusout", function(event) {
+            if (!banner.contains(event.relatedTarget)) {
+              isFocused = false;
+              scheduleDismiss();
+            }
+          });
+          scheduleDismiss();
+        }
+
+        targetContainer.appendChild(banner);
       }
 
       if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
@@ -125,11 +267,24 @@
       };
 
       createUnityInstance(canvas, config, function(progress) {
-        progressElement.style.width = (progress * 100) + "%";
+        var clamped = Math.max(0, Math.min(1, Number(progress) || 0));
+        var percent = Math.round(clamped * 100);
+        progressElement.style.width = (clamped * 100) + "%";
+        if (percent >= lastAnnouncedProgress + 5 || (percent === 100 && lastAnnouncedProgress < 100)) {
+          lastAnnouncedProgress = percent;
+          progressTrackElement.setAttribute("aria-valuenow", String(percent));
+        }
       }).then(function() {
+        if (lastAnnouncedProgress < 100) {
+          lastAnnouncedProgress = 100;
+          progressTrackElement.setAttribute("aria-valuenow", "100");
+        }
         loadingElement.style.display = "none";
+        loadingStatusElement.textContent = "Application loaded";
       }).catch(function(message) {
-        alert(message);
+        loadingElement.style.display = "none";
+        loadingStatusElement.textContent = "";
+        unityShowBanner(message, "error");
       });
     </script>
   </body>
