@@ -10,7 +10,6 @@ namespace TransformHandles
     {
         private const float PlaneVisibilityDotThreshold = 0.25f;
         private const float PlaneVisualOffset = 0.2f;
-        private const float CameraAngleThreshold = 90f;
 
         [SerializeField] private Color defaultColor;
         [SerializeField] private MeshRenderer quadMeshRenderer;
@@ -58,8 +57,10 @@ namespace TransformHandles
             _quadTransform.localPosition = (_axis1 + _axis2) * PlaneVisualOffset;
 
             // Initialize re-runs via Handle.ChangeAxes, which re-enables the plane GameObject but
-            // leaves the quad child's active state and this cache as they were. Clear the cache so
-            // the next LateUpdate re-asserts visibility instead of early-returning on a stale match.
+            // leaves the quad child's active state and these caches as they were. Clear the caches
+            // so the next Update/LateUpdate re-asserts quadrant and visibility instead of
+            // early-returning on a stale match.
+            _lastQuadrant = -1;
             _visibilitySet = false;
         }
 
@@ -118,23 +119,27 @@ namespace TransformHandles
             _interactionOffset = _startPosition - rayHitPoint;
         }
 
+        private int _lastQuadrant = -1;
+
         private void Update()
         {
             if (_handleCamera == null) return;
 
-            var axis1 = _axis1;
-            var rAxis1 = GetRotatedAxis(axis1);
-            var angle1 = Vector3.Angle(_cameraTransform.forward, rAxis1);
-            if (angle1 < CameraAngleThreshold)
-                axis1 = -axis1;
+            var cameraForward = _cameraTransform.forward;
+            var flipAxis1 = Vector3.Dot(cameraForward, GetRotatedAxis(_axis1)) > 0f;
+            var flipAxis2 = Vector3.Dot(cameraForward, GetRotatedAxis(_axis2)) > 0f;
+            var quadrant = (flipAxis1 ? 1 : 0) | (flipAxis2 ? 2 : 0);
 
-            var axis2 = _axis2;
-            var rAxis2 = GetRotatedAxis(axis2);
-            var angle2 = Vector3.Angle(_cameraTransform.forward, rAxis2);
-            if (angle2 < CameraAngleThreshold)
-                axis2 = -axis2;
+            if (quadrant == _lastQuadrant) return;
+            _lastQuadrant = quadrant;
 
-            _quadTransform.localPosition = (axis1 + axis2) * PlaneVisualOffset;
+            var axis1 = flipAxis1 ? -_axis1 : _axis1;
+            var axis2 = flipAxis2 ? -_axis2 : _axis2;
+            var targetLocalPosition = (axis1 + axis2) * PlaneVisualOffset;
+            if (_quadTransform.localPosition != targetLocalPosition)
+            {
+                _quadTransform.localPosition = targetLocalPosition;
+            }
         }
 
         protected override void OnDestroy()
