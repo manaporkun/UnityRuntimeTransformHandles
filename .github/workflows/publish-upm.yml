@@ -201,15 +201,12 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # actions/checkout pins this job to the triggering commit (github.sha). The job is serialized
-        # by the concurrency group, but while it waited on the ~5-min test job (or queued behind another
-        # release) main can advance, and it can advance again between computing the bump and pushing it.
-        # So compute version + notes against the CURRENT origin/main and commit + push as one unit; if
-        # the push is rejected, RECOMPUTE against the now-latest main and retry. Recomputing (rather than
-        # rebasing a pre-built commit) keeps the release correct whatever landed in the window:
-        #   - a non-bump commit that slipped in is folded into this release's notes and bump type;
-        #   - a competing release bump makes the range empty -> bump=none -> this run skips cleanly,
-        #     so there is no duplicate version and no colliding (non-force) tag push.
+          TESTED_SHA: ${{ github.sha }}
+        # actions/checkout pins this job to the triggering commit (github.sha), which is the
+        # exact commit verified by `validate` and `test`. Never reset to `origin/main` or fold
+        # newer commits into this release: if `origin/main` advances while tests run or before
+        # `git push origin main` lands, defer cleanly (exit 0 with skip=true) so the queued
+        # workflow run for the newer commit tests and publishes the full tree instead.
         run: |
           PACKAGE_PATH="Packages/com.orkunmanap.runtime-transform-handles"
           MANIFEST="$PACKAGE_PATH/package.json"
@@ -230,13 +227,17 @@ jobs:
             exit 1
           }
 
-          # Recompute everything from the latest origin/main, edit the files, and commit the bump.
-          # Sets NEW_VERSION / BUMP / SKIP / RECOVER and (re)writes /tmp/release_entries.md for later steps.
+          # Prepare the release strictly from the tested commit (TESTED_SHA / github.sha).
+          # Never resets to origin/main or folds commits newer than TESTED_SHA into a release.
+          # Sets NEW_VERSION / BUMP / SKIP / SKIP_REASON / RECOVER / REMOTE_MAIN_SHA / RELEASE_REF
+          # and writes /tmp/release_entries.md for later steps.
           prepare() {
-            git fetch origin main
-            git checkout -B main origin/main
+            git checkout -B main "$TESTED_SHA"
 
             RECOVER="false"
+            SKIP="false"
+            SKIP_REASON=""
+            REMOTE_MAIN_SHA=""
             CURRENT=$(jq -r '.version' "$MANIFEST")
             echo "Current version: $CURRENT"
 
@@ -276,6 +277,20 @@ jobs:
                     grab && /^## \[/ { exit }
                     grab { print }
                   ' > /tmp/release_entries.md
+              return 0
+            fi
+
+            # Verify origin/main still points at the tested commit before computing a new bump.
+            # If main moved ahead during validation/tests (or on a stale manual dispatch), defer
+            # cleanly so the newer commit is tested before anything is published.
+            git fetch origin main
+            REMOTE_MAIN_SHA=$(git rev-parse origin/main)
+            if [ "$REMOTE_MAIN_SHA" != "$TESTED_SHA" ]; then
+              echo "origin/main ($REMOTE_MAIN_SHA) differs from tested commit ($TESTED_SHA); deferring release."
+              SKIP="true"
+              SKIP_REASON="deferred"
+              BUMP="none"
+              NEW_VERSION="$CURRENT"
               return 0
             fi
 
@@ -358,6 +373,7 @@ jobs:
             # handled the not-yet-released case): nothing to do.
             if [ "$BUMP" = "none" ]; then
               SKIP="true"
+              SKIP_REASON="no-bump"
               NEW_VERSION="$CURRENT"
               return 0
             fi
@@ -411,37 +427,64 @@ jobs:
             RELEASE_REF="$(git rev-parse HEAD)"
           }
 
-          # Each iteration recomputes against the latest main, so the loop self-corrects when main moves:
-          # the next attempt's range/version/notes reflect whatever just landed. No rebase of a stale
-          # commit, so nothing gets orphaned and a competing bump is detected as nothing-to-do.
+          prepare
+
           pushed=0
-          for attempt in 1 2 3 4 5; do
-            prepare
-            if [ "$SKIP" = "true" ]; then
+          if [ "$SKIP" = "true" ]; then
+            if [ "$SKIP_REASON" = "deferred" ]; then
+              echo "Deferring publish: origin/main ($REMOTE_MAIN_SHA) moved ahead of tested commit ($TESTED_SHA)."
+            else
               echo "Nothing to release (already published, or no bump in range); skipping."
-              break
             fi
-            if [ "$RECOVER" = "true" ]; then
-              echo "Completing an incomplete publish of v$NEW_VERSION (nothing to push)."
-              pushed=1
-              break
-            fi
-            if git push origin main; then pushed=1; break; fi
-            echo "push rejected (attempt $attempt); main advanced — recomputing against latest origin/main"
-            if [ "$attempt" -lt 5 ]; then sleep $((attempt * 3)); fi
-          done
+          elif [ "$RECOVER" = "true" ]; then
+            echo "Completing an incomplete publish of v$NEW_VERSION (nothing to push)."
+            pushed=1
+          else
+            # Retry push only for transient network failures while origin/main still equals TESTED_SHA.
+            # If origin/main advanced past TESTED_SHA, defer cleanly instead of recomputing against
+            # an untested commit.
+            for attempt in 1 2 3 4 5; do
+              if git push origin main; then
+                pushed=1
+                break
+              fi
+              echo "Push failed (attempt $attempt); checking whether origin/main advanced..."
+              if git fetch origin main; then
+                REMOTE_MAIN_SHA=$(git rev-parse origin/main)
+                if [ "$REMOTE_MAIN_SHA" = "$RELEASE_REF" ]; then
+                  echo "Bump commit $RELEASE_REF is already on origin/main; continuing release."
+                  pushed=1
+                  break
+                fi
+                if [ "$REMOTE_MAIN_SHA" != "$TESTED_SHA" ]; then
+                  echo "origin/main advanced from $TESTED_SHA to $REMOTE_MAIN_SHA; deferring release."
+                  SKIP="true"
+                  SKIP_REASON="deferred"
+                  NEW_VERSION="$CURRENT"
+                  break
+                fi
+                echo "origin/main still equals $TESTED_SHA; retrying push after transient failure."
+              else
+                echo "Failed to fetch origin/main (attempt $attempt); retrying push."
+              fi
+              if [ "$attempt" -lt 5 ]; then sleep $((attempt * 3)); fi
+            done
+          fi
 
           if [ "$SKIP" = "true" ]; then
             {
               echo "skip=true"
+              echo "skip_reason=$SKIP_REASON"
               echo "version=$NEW_VERSION"
               echo "bump=none"
-            } >> $GITHUB_OUTPUT
+              echo "tested_sha=$TESTED_SHA"
+              echo "remote_main_sha=$REMOTE_MAIN_SHA"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [ "$pushed" -ne 1 ]; then
-            echo "::error::Failed to push the version bump after $attempt attempt(s)."
+            echo "::error::Failed to push the version bump after $attempt attempt(s) while origin/main remained at $TESTED_SHA."
             exit 1
           fi
 
@@ -450,7 +493,7 @@ jobs:
             echo "version=$NEW_VERSION"
             echo "bump=$BUMP"
             echo "release_ref=$RELEASE_REF"
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create/Update UPM branch
         if: steps.release.outputs.skip != 'true'
@@ -549,18 +592,34 @@ jobs:
           prerelease: false
 
       - name: Summary
+        env:
+          SKIP: ${{ steps.release.outputs.skip }}
+          SKIP_REASON: ${{ steps.release.outputs.skip_reason }}
+          VERSION: ${{ steps.release.outputs.version }}
+          BUMP: ${{ steps.release.outputs.bump }}
+          TESTED_SHA: ${{ steps.release.outputs.tested_sha }}
+          REMOTE_MAIN_SHA: ${{ steps.release.outputs.remote_main_sha }}
         run: |
-          if [ "${{ steps.release.outputs.skip }}" = "true" ]; then
-            echo "## No Release Needed" >> $GITHUB_STEP_SUMMARY
-            echo "No version bump was triggered by the commits." >> $GITHUB_STEP_SUMMARY
+          if [ "$SKIP" = "true" ]; then
+            if [ "$SKIP_REASON" = "deferred" ]; then
+              echo "## Release Deferred" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`origin/main\` (\`$REMOTE_MAIN_SHA\`) differs from the tested commit (\`$TESTED_SHA\`)." >> "$GITHUB_STEP_SUMMARY"
+              echo "Skipping publish for this run so no untested commits are shipped; the queued workflow run for the newer \`main\` commit will test and publish the pending changes." >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "> **Note:** If the newer commit on \`main\` used \`[skip ci]\`, no follow-up run was queued. Trigger this workflow manually via **Run workflow** (\`workflow_dispatch\`) on \`main\` to publish the pending commits." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "## No Release Needed" >> "$GITHUB_STEP_SUMMARY"
+              echo "No version bump was triggered by the commits." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
-            echo "## UPM Package Released 🎉" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Version:** v${{ steps.release.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-            echo "**Bump Type:** ${{ steps.release.outputs.bump }}" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### Installation" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`json" >> $GITHUB_STEP_SUMMARY
-            echo "\"com.orkunmanap.runtime-transform-handles\": \"https://github.com/${{ github.repository }}.git#upm\"" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "## UPM Package Released 🎉" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Version:** v$VERSION" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Bump Type:** $BUMP" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Installation" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+            echo "\"com.orkunmanap.runtime-transform-handles\": \"https://github.com/${{ github.repository }}.git#upm\"" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
           fi
