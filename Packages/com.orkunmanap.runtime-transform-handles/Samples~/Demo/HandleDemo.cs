@@ -35,10 +35,21 @@ public class HandleDemo : MonoBehaviour
     private TransformHandleManager _manager;
     private TransformHandleSettings _settings;
 
+    private const float DefaultDragThreshold = 12f;
+
+    private struct PendingSelection
+    {
+        public Transform Target;
+        public Vector2 StartPosition;
+        public bool Additive;
+    }
+
     private readonly List<Transform> _targets = new List<Transform>();
     private readonly Dictionary<Transform, Handle> _targetToHandle = new Dictionary<Transform, Handle>();
     private Handle _activeHandle;
     private bool _interacting;
+    private PendingSelection _pendingLeft;
+    private PendingSelection _pendingRight;
 
     // Mirrors of the active handle's state so the HUD can drive ChangeAxes/ChangeHandleType/etc.
     private HandleType _type = HandleType.Position;
@@ -194,27 +205,104 @@ public class HandleDemo : MonoBehaviour
 
     private void HandleSelectionInput()
     {
-        if (_interacting) return; // don't pick targets mid-drag
-        // Respect the same toggle the handle manager uses, so flipping it off in the HUD lets
-        // both picking and handle drags pass through the panel (matching the on-screen hint).
-        if (_manager.BlockWhenPointerOverUI && PointerOverUi()) return;
-
-        // Left click: select (Shift adds to the current handle's group).
-        if (InputWrapper.GetMouseButtonDown(0) && TryPickTarget(out var picked))
+        if (_interacting)
         {
-            var additive = InputWrapper.GetKey(KeyCode.LeftShift) || InputWrapper.GetKey(KeyCode.RightShift);
-            if (additive && _activeHandle != null) AddToActive(picked);
-            else SelectSingle(picked);
+            ClearPendingSelection();
+            return; // don't pick targets mid-drag
         }
 
-        // Right click: drop a target from its handle.
-        if (InputWrapper.GetMouseButtonDown(1) && TryPickTarget(out var removed)) Drop(removed);
+        // Respect the same toggle the handle manager uses, so flipping it off in the HUD lets
+        // both picking and handle drags pass through the panel (matching the on-screen hint).
+        if (_manager.BlockWhenPointerOverUI && PointerOverUi())
+        {
+            if (InputWrapper.GetMouseButtonUp(0)) _pendingLeft = default;
+            if (InputWrapper.GetMouseButtonUp(1)) _pendingRight = default;
+            return;
+        }
+
+        // Left click: record on pointer down, select on release (Shift adds to the current handle's group).
+        if (InputWrapper.GetMouseButtonDown(0))
+        {
+            if (TryPickTarget(out var picked))
+            {
+                _pendingLeft = new PendingSelection
+                {
+                    Target = picked,
+                    StartPosition = InputWrapper.PointerPosition,
+                    Additive = InputWrapper.GetKey(KeyCode.LeftShift) || InputWrapper.GetKey(KeyCode.RightShift),
+                };
+            }
+            else
+            {
+                _pendingLeft = default;
+            }
+        }
+
+        if (InputWrapper.GetMouseButtonUp(0))
+        {
+            var pending = _pendingLeft;
+            _pendingLeft = default;
+            if (CanCompleteSelection(pending))
+            {
+                if (pending.Additive && _activeHandle != null) AddToActive(pending.Target);
+                else SelectSingle(pending.Target);
+            }
+        }
+
+        // Right click: record on pointer down, drop a target from its handle on release.
+        if (InputWrapper.GetMouseButtonDown(1))
+        {
+            if (TryPickTarget(out var picked))
+            {
+                _pendingRight = new PendingSelection
+                {
+                    Target = picked,
+                    StartPosition = InputWrapper.PointerPosition,
+                };
+            }
+            else
+            {
+                _pendingRight = default;
+            }
+        }
+
+        if (InputWrapper.GetMouseButtonUp(1))
+        {
+            var pending = _pendingRight;
+            _pendingRight = default;
+            if (CanCompleteSelection(pending)) Drop(pending.Target);
+        }
+    }
+
+    private bool CanCompleteSelection(PendingSelection pending)
+    {
+        if (pending.Target == null) return false;
+        var threshold = GetDragThreshold();
+        var delta = InputWrapper.PointerPosition - pending.StartPosition;
+        if (delta.sqrMagnitude > threshold * threshold) return false;
+        return TryPickTarget(out var released) && released == pending.Target;
+    }
+
+    private float GetDragThreshold()
+    {
+#if TH_UGUI
+        var es = EventSystem.current;
+        if (es != null && es.pixelDragThreshold > 0)
+            return Mathf.Max(DefaultDragThreshold, es.pixelDragThreshold);
+#endif
+        return DefaultDragThreshold;
+    }
+
+    private void ClearPendingSelection()
+    {
+        _pendingLeft = default;
+        _pendingRight = default;
     }
 
     private bool TryPickTarget(out Transform target)
     {
         target = null;
-        var ray = _camera.ScreenPointToRay(InputWrapper.MousePosition);
+        var ray = _camera.ScreenPointToRay(InputWrapper.PointerPosition);
         if (!Physics.Raycast(ray, out var hit, 1000f, _pickMask)) return false;
         if (!hit.transform.GetComponent<DemoTarget>()) return false;
         target = hit.transform;
@@ -256,6 +344,7 @@ public class HandleDemo : MonoBehaviour
 
     private void GroupAll()
     {
+        ClearPendingSelection();
         DestroyAll();
         var handle = _manager.CreateHandleFromList(_targets.ToList());
         if (handle == null) return;
@@ -268,6 +357,7 @@ public class HandleDemo : MonoBehaviour
 
     private void DestroyAll()
     {
+        ClearPendingSelection();
         _manager.DestroyAllHandles();
         _targetToHandle.Clear();
         _activeHandle = null;
@@ -307,7 +397,12 @@ public class HandleDemo : MonoBehaviour
         handle.OnHandleDestroyedEvent += OnDestroyed;
     }
 
-    private void OnStart(Handle h) { _interacting = true; Log($"InteractionStart: {h.name}"); }
+    private void OnStart(Handle h)
+    {
+        _interacting = true;
+        ClearPendingSelection();
+        Log($"InteractionStart: {h.name}");
+    }
     private void OnStay(Handle h) { /* fires every drag frame */ }
     private void OnEnd(Handle h) { _interacting = false; Log($"InteractionEnd: {h.name}"); }
 
@@ -370,6 +465,16 @@ public class HandleDemo : MonoBehaviour
                                    _skin.toggle.onHover, _skin.toggle.active, _skin.toggle.onActive })
             st.textColor = Color.white;
         _skin.toggle.fontSize = 14;
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (!hasFocus) ClearPendingSelection();
+    }
+
+    private void OnDisable()
+    {
+        ClearPendingSelection();
     }
 
     private void OnDestroy()
