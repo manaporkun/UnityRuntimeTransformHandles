@@ -13,6 +13,9 @@ namespace TransformHandles
         [Tooltip("Enable or disable all keyboard shortcuts")]
         [SerializeField] private bool enableShortcuts = true;
 
+        [Tooltip("Modifier key(s) required alongside shortcut keys. For WCAG 2.2 SC 2.1.4 compliance, use Alt or Control (or disable shortcuts); Shift alone is not a non-printable modifier.")]
+        [SerializeField] private ShortcutModifier requiredShortcutModifier = ShortcutModifier.None;
+
         [Tooltip("Key to switch to Position handle mode")]
         [SerializeField] private KeyCode positionKey = KeyCode.W;
 
@@ -66,6 +69,8 @@ namespace TransformHandles
 
         /// <summary>Whether all keyboard shortcuts are enabled.</summary>
         public bool EnableShortcuts => enableShortcuts;
+        /// <summary>Modifier key(s) required alongside keyboard shortcuts.</summary>
+        public ShortcutModifier RequiredShortcutModifier => requiredShortcutModifier;
         /// <summary>Key to switch to Position handle mode.</summary>
         public KeyCode PositionKey => positionKey;
         /// <summary>Key to switch to Rotation handle mode.</summary>

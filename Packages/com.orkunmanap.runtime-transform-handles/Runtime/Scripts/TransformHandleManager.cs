@@ -48,6 +48,8 @@ namespace TransformHandles
         [SerializeField] private bool blockWhenPointerOverUI;
 
         [Header("Shortcuts (used when no Settings asset is assigned)")]
+        [Tooltip("Modifier key(s) required alongside shortcut keys. For WCAG 2.2 SC 2.1.4 compliance, use Alt or Control (or disable shortcuts); Shift alone is not a non-printable modifier.")]
+        [SerializeField] private ShortcutModifier requiredShortcutModifier = ShortcutModifier.None;
         [SerializeField] private KeyCode positionShortcut = KeyCode.W;
         [SerializeField] private KeyCode rotationShortcut = KeyCode.E;
         [SerializeField] private KeyCode scaleShortcut = KeyCode.R;
@@ -77,15 +79,125 @@ namespace TransformHandles
             set => blockWhenPointerOverUI = value;
         }
 
-        // Properties that check settings first, then fall back to serialized fields
-        private bool ShortcutsEnabled => settings == null || settings.EnableShortcuts;
-        private KeyCode PositionKey => settings != null ? settings.PositionKey : positionShortcut;
-        private KeyCode RotationKey => settings != null ? settings.RotationKey : rotationShortcut;
-        private KeyCode ScaleKey => settings != null ? settings.ScaleKey : scaleShortcut;
-        private KeyCode AllKey => settings != null ? settings.AllKey : allShortcut;
-        private KeyCode SpaceToggleKey => settings != null ? settings.SpaceToggleKey : spaceShortcut;
-        private KeyCode PivotToggleKey => settings != null ? settings.PivotToggleKey : pivotShortcut;
+        // Runtime shortcut overrides. When set, these take precedence over Settings and serialized
+        // fields without mutating any shared TransformHandleSettings ScriptableObject asset.
+        private bool? _shortcutsEnabledOverride;
+        private ShortcutModifier? _requiredShortcutModifierOverride;
+        private KeyCode? _positionKeyOverride;
+        private KeyCode? _rotationKeyOverride;
+        private KeyCode? _scaleKeyOverride;
+        private KeyCode? _allKeyOverride;
+        private KeyCode? _spaceToggleKeyOverride;
+        private KeyCode? _pivotToggleKeyOverride;
+
+        /// <summary>
+        /// Gets or sets whether keyboard shortcuts are enabled at runtime.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// Set to <c>false</c> to turn off single-character shortcuts for WCAG 2.2 SC 2.1.4 compliance.
+        /// </summary>
+        public bool ShortcutsEnabled
+        {
+            get => _shortcutsEnabledOverride ?? (settings == null || settings.EnableShortcuts);
+            set => _shortcutsEnabledOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the modifier key(s) that must be held when pressing any shortcut key.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// For WCAG 2.2 SC 2.1.4 compliance, prefer <see cref="ShortcutModifier.Alt"/> or
+        /// <see cref="ShortcutModifier.Control"/> (or disable <see cref="ShortcutsEnabled"/>);
+        /// <see cref="ShortcutModifier.Shift"/> alone produces printable characters and does not
+        /// satisfy SC 2.1.4 on its own.
+        /// </summary>
+        public ShortcutModifier RequiredShortcutModifier
+        {
+            get => _requiredShortcutModifierOverride ?? (settings != null ? settings.RequiredShortcutModifier : requiredShortcutModifier);
+            set => _requiredShortcutModifierOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for switching to Position handle mode.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode PositionKey
+        {
+            get => _positionKeyOverride ?? (settings != null ? settings.PositionKey : positionShortcut);
+            set => _positionKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for switching to Rotation handle mode.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode RotationKey
+        {
+            get => _rotationKeyOverride ?? (settings != null ? settings.RotationKey : rotationShortcut);
+            set => _rotationKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for switching to Scale handle mode.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode ScaleKey
+        {
+            get => _scaleKeyOverride ?? (settings != null ? settings.ScaleKey : scaleShortcut);
+            set => _scaleKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for switching to All handles mode.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode AllKey
+        {
+            get => _allKeyOverride ?? (settings != null ? settings.AllKey : allShortcut);
+            set => _allKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for toggling World and Local coordinate space.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode SpaceToggleKey
+        {
+            get => _spaceToggleKeyOverride ?? (settings != null ? settings.SpaceToggleKey : spaceShortcut);
+            set => _spaceToggleKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the runtime key binding for toggling Pivot and Center origin.
+        /// Setting this property overrides <see cref="Settings"/> without mutating the asset.
+        /// </summary>
+        public KeyCode PivotToggleKey
+        {
+            get => _pivotToggleKeyOverride ?? (settings != null ? settings.PivotToggleKey : pivotShortcut);
+            set => _pivotToggleKeyOverride = value;
+        }
+
+        /// <summary>
+        /// Clears all runtime shortcut overrides so <see cref="ShortcutsEnabled"/>,
+        /// <see cref="RequiredShortcutModifier"/>, and all key bindings revert to
+        /// <see cref="Settings"/> (when assigned) or the serialized field defaults.
+        /// </summary>
+        public void ResetShortcutOverrides()
+        {
+            _shortcutsEnabledOverride = null;
+            _requiredShortcutModifierOverride = null;
+            _positionKeyOverride = null;
+            _rotationKeyOverride = null;
+            _scaleKeyOverride = null;
+            _allKeyOverride = null;
+            _spaceToggleKeyOverride = null;
+            _pivotToggleKeyOverride = null;
+        }
+
         private Color HighlightColorValue => settings != null ? settings.HighlightColor : highlightColor;
+
+        // Optional input hooks used by runtime tests to deterministically drive KeyboardInput()
+        // under both legacy Input and Unity Input System without requiring hardware devices.
+        internal Func<KeyCode, bool> KeyDownProvider;
+        internal Func<KeyCode, bool> KeyHeldProvider;
 
         private RaycastHit[] _rayHits;
         private static readonly RaycastHitDistanceComparer _rayHitComparer = new RaycastHitDistanceComparer();
@@ -565,11 +677,61 @@ namespace TransformHandles
             _previousMousePosition = MousePosition;
         }
 
+        internal void ProcessKeyboardInput()
+        {
+            KeyboardInput();
+        }
+
+        internal TransformGroup GetGroup(Handle handle)
+        {
+            if (handle == null || _handleGroupMap == null) return null;
+            return _handleGroupMap.TryGetValue(handle, out var group) ? group : null;
+        }
+
+        private bool IsShortcutKeyDown(KeyCode key)
+        {
+            if (key == KeyCode.None) return false;
+            return KeyDownProvider != null ? KeyDownProvider(key) : GetKeyDown(key);
+        }
+
+        private bool IsShortcutKeyHeld(KeyCode key)
+        {
+            if (key == KeyCode.None) return false;
+            return KeyHeldProvider != null ? KeyHeldProvider(key) : GetKey(key);
+        }
+
+        private bool AreRequiredModifiersHeld()
+        {
+            var required = RequiredShortcutModifier;
+            if (required == ShortcutModifier.None) return true;
+
+            if ((required & ShortcutModifier.Alt) != 0 &&
+                !(IsShortcutKeyHeld(KeyCode.LeftAlt) || IsShortcutKeyHeld(KeyCode.RightAlt)))
+            {
+                return false;
+            }
+
+            if ((required & ShortcutModifier.Control) != 0 &&
+                !(IsShortcutKeyHeld(KeyCode.LeftControl) || IsShortcutKeyHeld(KeyCode.RightControl)))
+            {
+                return false;
+            }
+
+            if ((required & ShortcutModifier.Shift) != 0 &&
+                !(IsShortcutKeyHeld(KeyCode.LeftShift) || IsShortcutKeyHeld(KeyCode.RightShift)))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
         protected virtual void KeyboardInput()
         {
             if (!ShortcutsEnabled) return;
+            if (!AreRequiredModifiersHeld()) return;
 
-            if (GetKeyDown(PositionKey))
+            if (IsShortcutKeyDown(PositionKey))
             {
                 foreach (var handle in _handleGroupMap.Keys)
                 {
@@ -577,7 +739,7 @@ namespace TransformHandles
                 }
             }
 
-            if (GetKeyDown(RotationKey))
+            if (IsShortcutKeyDown(RotationKey))
             {
                 foreach (var handle in _handleGroupMap.Keys)
                 {
@@ -585,7 +747,7 @@ namespace TransformHandles
                 }
             }
 
-            if (GetKeyDown(ScaleKey))
+            if (IsShortcutKeyDown(ScaleKey))
             {
                 foreach (var handle in _handleGroupMap.Keys)
                 {
@@ -593,7 +755,7 @@ namespace TransformHandles
                 }
             }
 
-            if (GetKeyDown(AllKey))
+            if (IsShortcutKeyDown(AllKey))
             {
                 foreach (var handle in _handleGroupMap.Keys)
                 {
@@ -601,7 +763,7 @@ namespace TransformHandles
                 }
             }
 
-            if (GetKeyDown(SpaceToggleKey))
+            if (IsShortcutKeyDown(SpaceToggleKey))
             {
                 foreach (var handle in _handleGroupMap.Keys)
                 {
@@ -609,7 +771,7 @@ namespace TransformHandles
                 }
             }
 
-            if (GetKeyDown(PivotToggleKey))
+            if (IsShortcutKeyDown(PivotToggleKey))
             {
                 foreach (var group in _handleGroupMap.Values)
                 {

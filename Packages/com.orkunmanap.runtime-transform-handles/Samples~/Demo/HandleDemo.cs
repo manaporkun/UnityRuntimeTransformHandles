@@ -31,6 +31,16 @@ public class HandleDemo : MonoBehaviour
         new Color(0.75f, 0.40f, 0.90f), new Color(0.35f, 0.85f, 0.85f),
     };
 
+    private static readonly ShortcutModifier[] ShortcutModifierOptions =
+    {
+        ShortcutModifier.None,
+        ShortcutModifier.Alt,
+        ShortcutModifier.Control,
+        ShortcutModifier.Shift,
+    };
+
+    private static readonly string[] ShortcutModifierLabels = { "None", "Alt", "Ctrl", "Shift" };
+
     private Camera _camera;
     private TransformHandleManager _manager;
     private TransformHandleSettings _settings;
@@ -390,7 +400,7 @@ public class HandleDemo : MonoBehaviour
         GUILayout.Label($"Targets: {_targets.Count}   Selected: {_targetToHandle.Count}   " +
                         $"Active: {(_activeHandle ? "yes" : "none")}");
         GUILayout.Label("LMB select · Shift+LMB add · RMB drop · MMB orbit · wheel zoom");
-        GUILayout.Label("Keys: W/E/R Pos/Rot/Scale · A All · X space · Z pivot");
+        GUILayout.Label(FormatShortcutLegend());
         GUILayout.Space(6);
 
         EnumRow("Type", ref _type, () => { if (_activeHandle != null) TransformHandleManager.ChangeHandleType(_activeHandle, _type); });
@@ -416,6 +426,25 @@ public class HandleDemo : MonoBehaviour
         if (blockUi != _manager.BlockWhenPointerOverUI) _manager.BlockWhenPointerOverUI = blockUi;
         GUILayout.Label("<size=11>Click the blue panel (top): blocked when on, drags through when off.</size>");
 
+        GUILayout.Space(4);
+        var shortcutsEnabled = GUILayout.Toggle(_manager.ShortcutsEnabled, " Enable keyboard shortcuts");
+        if (shortcutsEnabled != _manager.ShortcutsEnabled)
+        {
+            _manager.ShortcutsEnabled = shortcutsEnabled;
+            Log($"ShortcutsEnabled = {shortcutsEnabled}");
+        }
+
+        var currentModifier = _manager.RequiredShortcutModifier;
+        GUILayout.Label($"Shortcut modifier: <b>{FormatModifierLabel(currentModifier)}</b>");
+        var currentModIndex = System.Array.IndexOf(ShortcutModifierOptions, currentModifier);
+        var pickedModIndex = GUILayout.SelectionGrid(currentModIndex, ShortcutModifierLabels, 4);
+        if (pickedModIndex != currentModIndex && pickedModIndex >= 0)
+        {
+            _manager.RequiredShortcutModifier = ShortcutModifierOptions[pickedModIndex];
+            Log($"RequiredShortcutModifier = {_manager.RequiredShortcutModifier}");
+        }
+        GUILayout.Label("<size=11>WCAG 2.1.4: disable shortcuts or use Alt/Ctrl (Alt avoids browser Ctrl+W/R; Shift alone is not non-printable).</size>");
+
         GUILayout.Space(6);
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("Group all")) GroupAll();
@@ -424,7 +453,7 @@ public class HandleDemo : MonoBehaviour
 
         GUILayout.Space(6);
         GUILayout.Label("<b>Event log</b>");
-        _logScroll = GUILayout.BeginScrollView(_logScroll, GUILayout.Height(160));
+        _logScroll = GUILayout.BeginScrollView(_logScroll, GUILayout.MinHeight(80), GUILayout.ExpandHeight(true));
         foreach (var line in _log) GUILayout.Label(line);
         GUILayout.EndScrollView();
 
@@ -454,6 +483,45 @@ public class HandleDemo : MonoBehaviour
         GUILayout.Label($"{label}: {value:0.00}");
         var v = GUILayout.HorizontalSlider(value, min, max);
         if (!Mathf.Approximately(v, value)) { value = v; onChange(); }
+    }
+
+    private string FormatShortcutLegend()
+    {
+        if (!_manager.ShortcutsEnabled)
+            return "Keys: disabled (enable below or use HUD buttons)";
+
+        var prefix = FormatModifierPrefix(_manager.RequiredShortcutModifier);
+        return $"Keys: {prefix}{FormatKey(_manager.PositionKey)}/{FormatKey(_manager.RotationKey)}/{FormatKey(_manager.ScaleKey)} Pos/Rot/Scale · " +
+               $"{prefix}{FormatKey(_manager.AllKey)} All · " +
+               $"{prefix}{FormatKey(_manager.SpaceToggleKey)} space · " +
+               $"{prefix}{FormatKey(_manager.PivotToggleKey)} pivot";
+    }
+
+    private static string FormatKey(KeyCode key)
+    {
+        return key == KeyCode.None ? "Unbound" : key.ToString();
+    }
+
+    private static string FormatModifierPrefix(ShortcutModifier modifier)
+    {
+        if (modifier == ShortcutModifier.None) return string.Empty;
+        var parts = CollectModifierNames(modifier);
+        return string.Join("+", parts) + "+";
+    }
+
+    private static string FormatModifierLabel(ShortcutModifier modifier)
+    {
+        if (modifier == ShortcutModifier.None) return "None";
+        return string.Join(" + ", CollectModifierNames(modifier));
+    }
+
+    private static List<string> CollectModifierNames(ShortcutModifier modifier)
+    {
+        var parts = new List<string>(3);
+        if ((modifier & ShortcutModifier.Alt) != 0) parts.Add("Alt");
+        if ((modifier & ShortcutModifier.Control) != 0) parts.Add("Ctrl");
+        if ((modifier & ShortcutModifier.Shift) != 0) parts.Add("Shift");
+        return parts;
     }
 }
 
