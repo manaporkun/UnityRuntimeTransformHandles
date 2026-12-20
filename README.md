@@ -81,11 +81,13 @@ To install a specific version, append the version tag:
 }
 ```
 
-### Post-Installation Setup
+### Post-Installation Setup (Optional)
 
-After installing the package, set up the required layer:
+Handles work out of the box on layer `0` (`Default`) with no manual layer setup required.
+
+To isolate handle raycasts from default-layer scene geometry, you can optionally create a dedicated `TransformHandle` layer:
 1. Go to `Tools > Transform Handles > Setup Layer`
-2. This creates the "TransformHandle" layer needed for handle raycasting
+2. This creates the `TransformHandle` layer, which `TransformHandleManager` automatically detects and includes in its raycast mask
 
 ## Quick Start
 

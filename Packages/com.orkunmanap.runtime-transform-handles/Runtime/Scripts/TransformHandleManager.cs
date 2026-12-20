@@ -143,28 +143,31 @@ namespace TransformHandles
             _isInitialized = true;
         }
 
-        private void InitializeHandleLayer()
+        internal int HandleLayer => _handleLayer;
+        internal LayerMask LayerMaskValue { get => layerMask; set => layerMask = value; }
+        internal string HandleLayerName { get => handleLayerName; set => handleLayerName = value; }
+
+        internal void InitializeHandleLayer()
         {
             if (string.IsNullOrEmpty(handleLayerName))
             {
                 _handleLayer = 0; // Default layer
-                return;
-            }
-
-            _handleLayer = LayerMask.NameToLayer(handleLayerName);
-
-            if (_handleLayer == -1)
-            {
-                Debug.LogWarning($"TransformHandles: Layer '{handleLayerName}' not found. Using default layer. " +
-                                 $"Please add a layer named '{handleLayerName}' in Edit > Project Settings > Tags and Layers, " +
-                                 $"or change the 'Handle Layer Name' in the TransformHandleManager.");
-                _handleLayer = 0;
             }
             else
             {
-                // Update the layerMask to include the handle layer
-                layerMask |= (1 << _handleLayer);
+                _handleLayer = LayerMask.NameToLayer(handleLayerName);
+
+                if (_handleLayer == -1)
+                {
+                    Debug.LogWarning($"TransformHandles: Layer '{handleLayerName}' not found. Falling back to the Default layer (0). " +
+                                     $"Handles will still work out of the box; run Tools > Transform Handles > Setup Layer (optional) " +
+                                     $"to isolate handle raycasts from default-layer geometry.");
+                    _handleLayer = 0;
+                }
             }
+
+            // Always include the active handle layer (including the Default layer fallback) so raycasts can hit handles
+            layerMask |= (1 << _handleLayer);
         }
 
         private void SetLayerRecursively(GameObject obj, int layer)
