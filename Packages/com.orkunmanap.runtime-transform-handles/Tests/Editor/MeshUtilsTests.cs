@@ -77,5 +77,43 @@ namespace TransformHandles.Tests.Editor
                 Object.DestroyImmediate(mesh);
             }
         }
+
+        [TestCase(16, 8)]
+        [TestCase(32, 15)]
+        public void CreateTorus_has_expected_vertices_and_triangles(int radiusSegmentCount, int sideCount)
+        {
+            const float radius = 1f;
+            const float thickness = 0.2f;
+            var mesh = MeshUtils.CreateTorus(radius, thickness, radiusSegmentCount, sideCount);
+            try
+            {
+                var expectedVertexCount = (radiusSegmentCount + 1) * (sideCount + 1);
+                Assert.AreEqual(expectedVertexCount, mesh.vertexCount, "torus vertex count");
+                Assert.AreEqual(expectedVertexCount * 6, mesh.triangles.Length, "torus triangle index count");
+                Assert.AreEqual(expectedVertexCount, mesh.normals.Length, "torus normal count");
+                Assert.AreEqual(expectedVertexCount, mesh.uv.Length, "torus uv count");
+
+                var vertices = mesh.vertices;
+                for (var i = 0; i < vertices.Length; i++)
+                {
+                    var v = vertices[i];
+                    var horizontalDistance = Mathf.Sqrt(v.x * v.x + v.z * v.z);
+                    var distanceFromMajorCircle = Mathf.Sqrt(
+                        (horizontalDistance - radius) * (horizontalDistance - radius) + v.y * v.y);
+                    Assert.AreEqual(thickness, distanceFromMajorCircle, 1e-3f, $"vertex {i} lies on torus surface");
+                }
+
+                var triangles = mesh.triangles;
+                for (var i = 0; i < triangles.Length; i++)
+                {
+                    Assert.GreaterOrEqual(triangles[i], 0, $"triangle index {i} non-negative");
+                    Assert.Less(triangles[i], expectedVertexCount, $"triangle index {i} in bounds");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
     }
 }

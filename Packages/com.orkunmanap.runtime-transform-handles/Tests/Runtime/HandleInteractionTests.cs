@@ -149,6 +149,25 @@ namespace TransformHandles.Tests
         }
 
         [Test]
+        public void RotationAxis_EndInteraction_fires_event_and_resets_delta()
+        {
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            handle.Type = HandleType.Rotation;
+            var axis = handle.GetComponentInChildren<RotationAxis>(true);
+            Assert.IsNotNull(axis, "Rotation handle must expose at least one RotationAxis");
+
+            var ended = false;
+            axis.InteractionEnd += () => ended = true;
+
+            axis.StartInteraction(Vector3.right);
+            axis.Delta = 45f;
+            axis.EndInteraction();
+
+            Assert.IsTrue(ended);
+            Assert.AreEqual(0f, axis.Delta, "EndInteraction must reset the interaction delta");
+        }
+
+        [Test]
         public void UpdateGroupPosition_moves_every_target_by_the_change()
         {
             var a = NewObject("a").transform;

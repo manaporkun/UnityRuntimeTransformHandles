@@ -50,8 +50,6 @@ namespace TransformHandles
         [Obsolete("Use ZPlane instead.")]
         public PositionPlane zPlane { get => ZPlane; set => ZPlane = value; }
 
-        private Handle _parentHandle;
-
         /// <summary>
         /// Initializes the position handle with all its axes and planes.
         /// Re-runnable so <see cref="Handle.Axes"/> can filter visible axes/planes after creation.
@@ -59,8 +57,6 @@ namespace TransformHandles
         /// <param name="handle">The parent handle.</param>
         public void Initialize(Handle handle)
         {
-            _parentHandle = handle;
-
             // Planes ship as children of their corresponding axis GameObjects in the prefab.
             // Reparent them onto this handle so masking an axis off doesn't also hide the plane.
             if (_xPlane.transform.parent != transform) _xPlane.transform.SetParent(transform, true);
