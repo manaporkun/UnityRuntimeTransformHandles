@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 namespace TransformHandles.Tests
@@ -210,6 +212,123 @@ namespace TransformHandles.Tests
 
             Assert.AreEqual(HandleType.Rotation, handle.Type);
             Assert.AreEqual(Space.World, handle.Space);
+        }
+
+        [Test]
+        public void InitializeHandleLayer_includes_default_layer_and_raycasts_hit_when_layer_is_missing()
+        {
+            _manager.LayerMaskValue = 0;
+            _manager.HandleLayerName = "MissingTransformHandleLayer";
+
+            LogAssert.Expect(LogType.Warning, new Regex("MissingTransformHandleLayer"));
+            _manager.InitializeHandleLayer();
+
+            Assert.AreEqual(0, _manager.HandleLayer);
+            Assert.AreNotEqual(0, _manager.LayerMaskValue.value & (1 << 0),
+                "Fallback to layer 0 must include layer 0 in layerMask so raycasts can hit handles.");
+
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            Assert.AreEqual(0, handle.gameObject.layer);
+            AssertRaycastHitsHandle(handle, _manager.LayerMaskValue);
+        }
+
+        [Test]
+        public void InitializeHandleLayer_includes_default_layer_and_raycasts_hit_when_layer_name_is_empty()
+        {
+            _manager.LayerMaskValue = 0;
+            _manager.HandleLayerName = string.Empty;
+
+            _manager.InitializeHandleLayer();
+
+            Assert.AreEqual(0, _manager.HandleLayer);
+            Assert.AreNotEqual(0, _manager.LayerMaskValue.value & (1 << 0),
+                "Empty handleLayerName must include layer 0 in layerMask so raycasts can hit handles.");
+
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            Assert.AreEqual(0, handle.gameObject.layer);
+            AssertRaycastHitsHandle(handle, _manager.LayerMaskValue);
+        }
+
+        [Test]
+        public void InitializeHandleLayer_isolates_existing_layer_without_adding_default_layer()
+        {
+            var expectedLayer = LayerMask.NameToLayer("TransformHandle");
+            Assert.AreNotEqual(-1, expectedLayer,
+                "Test project must define the 'TransformHandle' layer to verify dedicated-layer isolation.");
+
+            _manager.LayerMaskValue = 0;
+            _manager.HandleLayerName = "TransformHandle";
+
+            _manager.InitializeHandleLayer();
+
+            Assert.AreEqual(expectedLayer, _manager.HandleLayer);
+            Assert.AreNotEqual(0, _manager.LayerMaskValue.value & (1 << expectedLayer),
+                "layerMask must include the configured TransformHandle layer.");
+            Assert.AreEqual(0, _manager.LayerMaskValue.value & (1 << 0),
+                "layerMask must not include layer 0 when a dedicated handle layer exists.");
+
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            Assert.AreEqual(expectedLayer, handle.gameObject.layer);
+            AssertRaycastHitsHandle(handle, _manager.LayerMaskValue);
+        }
+
+        [Test]
+        public void InitializeHandleLayer_preserves_existing_mask_bits_and_is_idempotent()
+        {
+            const int extraLayerBit = 1 << 4; // Water built-in layer
+            _manager.LayerMaskValue = extraLayerBit;
+            _manager.HandleLayerName = string.Empty;
+
+            _manager.InitializeHandleLayer();
+            var maskAfterFirst = _manager.LayerMaskValue.value;
+            _manager.InitializeHandleLayer();
+
+            Assert.AreEqual(extraLayerBit | (1 << 0), maskAfterFirst);
+            Assert.AreEqual(maskAfterFirst, _manager.LayerMaskValue.value);
+        }
+
+        private static void AssertRaycastHitsHandle(Handle handle, LayerMask mask)
+        {
+            Physics.SyncTransforms();
+
+            Collider targetCollider = null;
+            foreach (var collider in handle.GetComponentsInChildren<Collider>(false))
+            {
+                if (!collider.enabled || !collider.gameObject.activeInHierarchy) continue;
+                if (collider.GetComponentInParent<HandleBase>() == null) continue;
+                if (collider.bounds.size.sqrMagnitude <= 0f) continue;
+
+                targetCollider = collider;
+                break;
+            }
+
+            Assert.IsNotNull(targetCollider,
+                "Created handle must expose at least one active collider on a HandleBase child.");
+
+            var center = targetCollider.bounds.center;
+            var offset = targetCollider.bounds.extents.magnitude + 5f;
+            var ray = new Ray(center - Vector3.forward * offset, Vector3.forward);
+            var hits = new RaycastHit[16];
+            var hitCount = Physics.RaycastNonAlloc(ray, hits, offset * 2f, mask);
+
+            Assert.Greater(hitCount, 0,
+                "Physics.RaycastNonAlloc must hit the created handle collider using the initialized layerMask.");
+
+            HandleBase hitHandleBase = null;
+            for (var i = 0; i < hitCount; i++)
+            {
+                var candidate = hits[i].collider != null
+                    ? hits[i].collider.gameObject.GetComponentInParent<HandleBase>()
+                    : null;
+                if (candidate != null && candidate.ParentHandle == handle)
+                {
+                    hitHandleBase = candidate;
+                    break;
+                }
+            }
+
+            Assert.IsNotNull(hitHandleBase,
+                "Physics raycast must resolve to a HandleBase belonging to the created handle.");
         }
     }
 }

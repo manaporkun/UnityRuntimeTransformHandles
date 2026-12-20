@@ -30,7 +30,8 @@ namespace TransformHandles.Editor
                 EditorUtility.DisplayDialog(
                     "Transform Handle Layer",
                     $"Layer '{DefaultLayerName}' has been created successfully.\n\n" +
-                    "Make sure the TransformHandleManager's Layer Mask includes this layer.",
+                    "TransformHandleManager automatically includes this layer in its raycast mask to isolate handle raycasts from default-layer geometry. " +
+                    "(Without this layer, handles still work out of the box on layer 0.)",
                     "OK");
             }
             else
@@ -60,7 +61,8 @@ namespace TransformHandles.Editor
                 EditorUtility.DisplayDialog(
                     "Transform Handle Layer Status",
                     $"Layer '{DefaultLayerName}' does not exist.\n\n" +
-                    "Use 'Tools > Transform Handles > Setup Layer' to create it.",
+                    "Handles still work out of the box on layer 0. " +
+                    "Use 'Tools > Transform Handles > Setup Layer' (optional) to isolate handle raycasts on a dedicated layer.",
                     "OK");
             }
         }
