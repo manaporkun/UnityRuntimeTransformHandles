@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using TransformHandles.Utils;
 using UnityEngine;
@@ -37,6 +38,15 @@ namespace TransformHandles
         /// <summary>Gets the mapping of transforms to their cached bounds.</summary>
         internal Dictionary<Transform, Bounds> BoundsMap { get; }
 
+        /// <summary>Number of parent-chain hops executed during the most recent add operation.</summary>
+        internal int LastParentWalkSteps { get; private set; }
+
+        /// <summary>Number of times <see cref="GetAveragePosRotScale"/> has been called on this group.</summary>
+        internal int CentroidCalculationCount { get; private set; }
+
+        /// <summary>Number of member transforms read during the most recent <see cref="GetAveragePosRotScale"/> call.</summary>
+        internal int LastCentroidMemberReads { get; private set; }
+
         /// <summary>
         /// Creates a new transform group with the specified ghost and handle.
         /// </summary>
@@ -59,20 +69,199 @@ namespace TransformHandles
         /// <returns>True if the transform was added successfully, false if target is null or relative to existing transforms.</returns>
         public bool AddTransform(Transform target)
         {
+            return AddTransform(target, out _);
+        }
+
+        /// <summary>
+        /// Adds a transform to the group in O(D) ancestor-check time, skipping the descendant scan
+        /// when <paramref name="target"/> has no children, and reports all superseded descendants removed.
+        /// </summary>
+        internal bool AddTransform(Transform target, out List<Transform> removedTransforms)
+        {
+            removedTransforms = null;
+            LastParentWalkSteps = 0;
+
             if (target == null)
             {
                 Debug.LogWarning("Cannot add null transform to group.");
                 return false;
             }
-            if (IsTargetRelativeToSelectedOnes(target)) return false;
 
+            if (Transforms.Contains(target)) return false;
+
+            var walkSteps = 0;
+            for (var current = target.parent; current != null; current = current.parent)
+            {
+                walkSteps++;
+                if (Transforms.Contains(current))
+                {
+                    LastParentWalkSteps = walkSteps;
+                    return false;
+                }
+            }
+
+            if (target.childCount > 0 && Transforms.Count > 0)
+            {
+                foreach (var existing in Transforms)
+                {
+                    for (var current = existing.parent; current != null; current = current.parent)
+                    {
+                        walkSteps++;
+                        if (current == target)
+                        {
+                            if (removedTransforms == null) removedTransforms = new List<Transform>();
+                            removedTransforms.Add(existing);
+                            break;
+                        }
+                    }
+                }
+
+                if (removedTransforms != null)
+                {
+                    for (var i = 0; i < removedTransforms.Count; i++)
+                    {
+                        RemoveTransform(removedTransforms[i]);
+                    }
+                }
+            }
+
+            LastParentWalkSteps = walkSteps;
+            InsertTransform(target);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Adds a batch of transforms to the group, retaining only top-most ancestors in O(N * D) time
+        /// and removing any existing members superseded by newly accepted ancestors in O(M * D) time.
+        /// </summary>
+        /// <param name="targets">The transforms to add.</param>
+        /// <returns>The number of transforms added to the group.</returns>
+        public int AddTransforms(IEnumerable<Transform> targets)
+        {
+            return AddTransforms(targets, out _, out _);
+        }
+
+        /// <summary>
+        /// Adds a batch of transforms to the group and reports both accepted additions and any
+        /// superseded existing descendants removed from the group.
+        /// </summary>
+        internal int AddTransforms(
+            IEnumerable<Transform> targets,
+            out List<Transform> addedTransforms,
+            out List<Transform> removedTransforms)
+        {
+            if (targets == null) throw new ArgumentNullException(nameof(targets));
+
+            var candidates = new HashSet<Transform>();
+            foreach (var target in targets)
+            {
+                if (target == null)
+                {
+                    Debug.LogWarning("Cannot add null transform to group.");
+                    continue;
+                }
+
+                if (!Transforms.Contains(target))
+                {
+                    candidates.Add(target);
+                }
+            }
+
+            return AddValidatedCandidates(candidates, out addedTransforms, out removedTransforms);
+        }
+
+        /// <summary>
+        /// Filters a pre-validated set of non-null candidate transforms against each other and existing
+        /// group members, removes any superseded existing descendants, and inserts all surviving targets.
+        /// </summary>
+        internal int AddValidatedCandidates(
+            HashSet<Transform> candidates,
+            out List<Transform> addedTransforms,
+            out List<Transform> removedTransforms)
+        {
+            addedTransforms = null;
+            removedTransforms = null;
+            LastParentWalkSteps = 0;
+
+            if (candidates == null || candidates.Count == 0) return 0;
+
+            var accepted = new HashSet<Transform>();
+            var anyAcceptedHasChildren = false;
+            var walkSteps = 0;
+
+            foreach (var candidate in candidates)
+            {
+                if (candidate == null || Transforms.Contains(candidate)) continue;
+
+                var hasSelectedAncestor = false;
+                for (var current = candidate.parent; current != null; current = current.parent)
+                {
+                    walkSteps++;
+                    if (candidates.Contains(current) || Transforms.Contains(current))
+                    {
+                        hasSelectedAncestor = true;
+                        break;
+                    }
+                }
+
+                if (!hasSelectedAncestor)
+                {
+                    accepted.Add(candidate);
+                    if (candidate.childCount > 0) anyAcceptedHasChildren = true;
+                }
+            }
+
+            if (accepted.Count == 0)
+            {
+                LastParentWalkSteps = walkSteps;
+                return 0;
+            }
+
+            if (Transforms.Count > 0 && anyAcceptedHasChildren)
+            {
+                foreach (var existing in Transforms)
+                {
+                    for (var current = existing.parent; current != null; current = current.parent)
+                    {
+                        walkSteps++;
+                        if (accepted.Contains(current))
+                        {
+                            if (removedTransforms == null) removedTransforms = new List<Transform>();
+                            removedTransforms.Add(existing);
+                            break;
+                        }
+                    }
+                }
+
+                if (removedTransforms != null)
+                {
+                    for (var i = 0; i < removedTransforms.Count; i++)
+                    {
+                        RemoveTransform(removedTransforms[i]);
+                    }
+                }
+            }
+
+            LastParentWalkSteps = walkSteps;
+
+            addedTransforms = new List<Transform>(accepted.Count);
+            foreach (var target in accepted)
+            {
+                InsertTransform(target);
+                addedTransforms.Add(target);
+            }
+
+            return addedTransforms.Count;
+        }
+
+        private void InsertTransform(Transform target)
+        {
             var meshRenderer = target.GetComponent<MeshRenderer>();
 
             Transforms.Add(target);
             RenderersMap.Add(target, meshRenderer);
             BoundsMap.Add(target, meshRenderer != null ? meshRenderer.bounds : target.GetBounds());
-
-            return true;
         }
 
         /// <summary>
@@ -187,10 +376,13 @@ namespace TransformHandles
         /// <returns>The average position, rotation, and scale.</returns>
         public PosRotScale GetAveragePosRotScale()
         {
+            CentroidCalculationCount++;
+
             var space = GroupHandle.Space;
             var averagePosRotScale = new PosRotScale();
 
             var transformsCount = Transforms.Count;
+            LastCentroidMemberReads = transformsCount;
             if (transformsCount == 0)
             {
                 averagePosRotScale.Position = Vector3.zero;
@@ -217,23 +409,6 @@ namespace TransformHandles
             averagePosRotScale.Scale = Vector3.one;
 
             return averagePosRotScale;
-        }
-
-        /// <summary>
-        /// Checks if the new target is a parent or child of any existing transform in the group.
-        /// </summary>
-        private bool IsTargetRelativeToSelectedOnes(Transform newTarget)
-        {
-            foreach (var transformInHash in Transforms)
-            {
-                if (transformInHash.IsDeepParentOf(newTarget)) return true;
-
-                if (!newTarget.IsDeepParentOf(transformInHash)) continue;
-                RemoveTransform(transformInHash);
-                return false;
-            }
-
-            return false;
         }
     }
 }

@@ -30,6 +30,9 @@ namespace TransformHandles
             DestroyImmediate(gameObject);
         }
 
+        /// <summary>Number of times <see cref="UpdateGhostTransform"/> has been invoked on this ghost.</summary>
+        internal int UpdateTransformCount { get; private set; }
+
         /// <summary>
         /// Updates the ghost's transform to match the given position, rotation, and scale.
         /// </summary>
@@ -39,6 +42,7 @@ namespace TransformHandles
             GhostTransform.position = average.Position;
             GhostTransform.rotation = average.Rotation;
             GhostTransform.localScale = average.Scale;
+            UpdateTransformCount++;
         }
 
         /// <summary>
