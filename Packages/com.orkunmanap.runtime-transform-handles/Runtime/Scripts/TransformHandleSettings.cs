@@ -31,6 +31,24 @@ namespace TransformHandles
         [Tooltip("Key to toggle between Pivot and Center origin")]
         [SerializeField] private KeyCode pivotToggleKey = KeyCode.Z;
 
+        [Tooltip("Key to nudge the handle along the negative X axis")]
+        [SerializeField] private KeyCode nudgeNegativeXKey = KeyCode.LeftArrow;
+
+        [Tooltip("Key to nudge the handle along the positive X axis")]
+        [SerializeField] private KeyCode nudgePositiveXKey = KeyCode.RightArrow;
+
+        [Tooltip("Key to nudge the handle along the negative Y axis")]
+        [SerializeField] private KeyCode nudgeNegativeYKey = KeyCode.DownArrow;
+
+        [Tooltip("Key to nudge the handle along the positive Y axis")]
+        [SerializeField] private KeyCode nudgePositiveYKey = KeyCode.UpArrow;
+
+        [Tooltip("Key to nudge the handle along the negative Z axis")]
+        [SerializeField] private KeyCode nudgeNegativeZKey = KeyCode.Comma;
+
+        [Tooltip("Key to nudge the handle along the positive Z axis")]
+        [SerializeField] private KeyCode nudgePositiveZKey = KeyCode.Period;
+
         [Header("Visual Settings")]
         [Tooltip("Color used when hovering over a handle")]
         [SerializeField] private Color highlightColor = Color.white;
@@ -78,6 +96,18 @@ namespace TransformHandles
         public KeyCode SpaceToggleKey => spaceToggleKey;
         /// <summary>Key to toggle between Pivot and Center origin.</summary>
         public KeyCode PivotToggleKey => pivotToggleKey;
+        /// <summary>Key to nudge the handle along the negative X axis.</summary>
+        public KeyCode NudgeNegativeXKey => nudgeNegativeXKey;
+        /// <summary>Key to nudge the handle along the positive X axis.</summary>
+        public KeyCode NudgePositiveXKey => nudgePositiveXKey;
+        /// <summary>Key to nudge the handle along the negative Y axis.</summary>
+        public KeyCode NudgeNegativeYKey => nudgeNegativeYKey;
+        /// <summary>Key to nudge the handle along the positive Y axis.</summary>
+        public KeyCode NudgePositiveYKey => nudgePositiveYKey;
+        /// <summary>Key to nudge the handle along the negative Z axis.</summary>
+        public KeyCode NudgeNegativeZKey => nudgeNegativeZKey;
+        /// <summary>Key to nudge the handle along the positive Z axis.</summary>
+        public KeyCode NudgePositiveZKey => nudgePositiveZKey;
 
         /// <summary>Color used when hovering over a handle.</summary>
         public Color HighlightColor => highlightColor;
