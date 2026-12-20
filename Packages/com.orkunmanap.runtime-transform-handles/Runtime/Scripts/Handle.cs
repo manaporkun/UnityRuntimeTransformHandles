@@ -311,6 +311,54 @@ namespace TransformHandles
         }
 
         /// <summary>
+        /// Nudges this handle by one step along a single axis according to its current <see cref="Type"/>.
+        /// </summary>
+        /// <param name="axis">Single axis to nudge along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1).</param>
+        /// <returns>True if the nudge was applied; false if skipped or if this handle is not managed.</returns>
+        public bool Nudge(HandleAxes axis, float direction = 1f)
+        {
+            var manager = TransformHandleManager.ExistingInstance;
+            return manager != null && manager.Nudge(this, axis, direction);
+        }
+
+        /// <summary>
+        /// Nudges this handle's position along a single axis.
+        /// </summary>
+        /// <param name="axis">Single axis to nudge along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1).</param>
+        /// <returns>True if the nudge was applied; false if skipped or if this handle is not managed.</returns>
+        public bool NudgePosition(HandleAxes axis, float direction = 1f)
+        {
+            var manager = TransformHandleManager.ExistingInstance;
+            return manager != null && manager.NudgePosition(this, axis, direction);
+        }
+
+        /// <summary>
+        /// Nudges this handle's rotation around a single axis.
+        /// </summary>
+        /// <param name="axis">Single axis to rotate around (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1).</param>
+        /// <returns>True if the nudge was applied; false if skipped or if this handle is not managed.</returns>
+        public bool NudgeRotation(HandleAxes axis, float direction = 1f)
+        {
+            var manager = TransformHandleManager.ExistingInstance;
+            return manager != null && manager.NudgeRotation(this, axis, direction);
+        }
+
+        /// <summary>
+        /// Nudges this handle's scale along a single axis.
+        /// </summary>
+        /// <param name="axis">Single axis to scale along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1).</param>
+        /// <returns>True if the nudge was applied; false if skipped or if this handle is not managed.</returns>
+        public bool NudgeScale(HandleAxes axis, float direction = 1f)
+        {
+            var manager = TransformHandleManager.ExistingInstance;
+            return manager != null && manager.NudgeScale(this, axis, direction);
+        }
+
+        /// <summary>
         /// Changes the handle type (Position, Rotation, Scale, or combinations).
         /// </summary>
         /// <param name="handleType">The new handle type.</param>

@@ -17,6 +17,15 @@ namespace TransformHandles
         private const int MaxRaycastHits = 16;
         private const float RaycastMaxDistance = 1000f;
 
+        /// <summary>Default position step (in world units) used when a handle's <see cref="Handle.PositionSnap"/> is zero on the nudged axis.</summary>
+        public const float DefaultPositionNudgeStep = 0.25f;
+
+        /// <summary>Default rotation step (in degrees) used when a handle's <see cref="Handle.RotationSnap"/> is zero.</summary>
+        public const float DefaultRotationNudgeStep = 15f;
+
+        /// <summary>Default scale step used when a handle's <see cref="Handle.ScaleSnap"/> is zero on the nudged axis.</summary>
+        public const float DefaultScaleNudgeStep = 0.1f;
+
         [SerializeField, FormerlySerializedAs("mainCamera")] private Camera _mainCamera;
 
         /// <summary>The main camera used for raycasting. Assign to recover when no <see cref="Camera.main"/> exists.</summary>
@@ -54,6 +63,12 @@ namespace TransformHandles
         [SerializeField] private KeyCode allShortcut = KeyCode.A;
         [SerializeField] private KeyCode spaceShortcut = KeyCode.X;
         [SerializeField] private KeyCode pivotShortcut = KeyCode.Z;
+        [SerializeField] private KeyCode nudgeNegativeXShortcut = KeyCode.LeftArrow;
+        [SerializeField] private KeyCode nudgePositiveXShortcut = KeyCode.RightArrow;
+        [SerializeField] private KeyCode nudgeNegativeYShortcut = KeyCode.DownArrow;
+        [SerializeField] private KeyCode nudgePositiveYShortcut = KeyCode.UpArrow;
+        [SerializeField] private KeyCode nudgeNegativeZShortcut = KeyCode.Comma;
+        [SerializeField] private KeyCode nudgePositiveZShortcut = KeyCode.Period;
 
         /// <summary>
         /// Gets or sets the settings asset used by this manager.
@@ -85,6 +100,12 @@ namespace TransformHandles
         private KeyCode AllKey => settings != null ? settings.AllKey : allShortcut;
         private KeyCode SpaceToggleKey => settings != null ? settings.SpaceToggleKey : spaceShortcut;
         private KeyCode PivotToggleKey => settings != null ? settings.PivotToggleKey : pivotShortcut;
+        private KeyCode NudgeNegativeXKey => settings != null ? settings.NudgeNegativeXKey : nudgeNegativeXShortcut;
+        private KeyCode NudgePositiveXKey => settings != null ? settings.NudgePositiveXKey : nudgePositiveXShortcut;
+        private KeyCode NudgeNegativeYKey => settings != null ? settings.NudgeNegativeYKey : nudgeNegativeYShortcut;
+        private KeyCode NudgePositiveYKey => settings != null ? settings.NudgePositiveYKey : nudgePositiveYShortcut;
+        private KeyCode NudgeNegativeZKey => settings != null ? settings.NudgeNegativeZKey : nudgeNegativeZShortcut;
+        private KeyCode NudgePositiveZKey => settings != null ? settings.NudgePositiveZKey : nudgePositiveZShortcut;
         private Color HighlightColorValue => settings != null ? settings.HighlightColor : highlightColor;
 
         private RaycastHit[] _rayHits;
@@ -616,6 +637,30 @@ namespace TransformHandles
                     ChangeHandlePivot(group, !group.IsOriginOnCenter);
                 }
             }
+
+            // Ignore keyboard nudge shortcuts while a pointer drag is active to prevent conflicting transform state.
+            if (_draggingHandle != null) return;
+
+            if (GetKeyDown(NudgeNegativeXKey)) NudgeAllHandles(HandleAxes.X, -1f);
+            if (GetKeyDown(NudgePositiveXKey)) NudgeAllHandles(HandleAxes.X, 1f);
+            if (GetKeyDown(NudgeNegativeYKey)) NudgeAllHandles(HandleAxes.Y, -1f);
+            if (GetKeyDown(NudgePositiveYKey)) NudgeAllHandles(HandleAxes.Y, 1f);
+            if (GetKeyDown(NudgeNegativeZKey)) NudgeAllHandles(HandleAxes.Z, -1f);
+            if (GetKeyDown(NudgePositiveZKey)) NudgeAllHandles(HandleAxes.Z, 1f);
+        }
+
+        private void NudgeAllHandles(HandleAxes axis, float direction)
+        {
+            if (_handleGroupMap == null || _handleGroupMap.Count == 0) return;
+
+            var handles = new List<Handle>(_handleGroupMap.Keys);
+            foreach (var handle in handles)
+            {
+                if (handle != null && _handleGroupMap.ContainsKey(handle))
+                {
+                    Nudge(handle, axis, direction);
+                }
+            }
         }
 
         protected virtual void OnInteractionStart()
@@ -680,6 +725,191 @@ namespace TransformHandles
             if (group == null) throw new ArgumentNullException(nameof(group));
             group.IsOriginOnCenter = originToCenter;
             group.GroupGhost.UpdateGhostTransform(group.GetAveragePosRotScale());
+        }
+
+        /// <summary>
+        /// Nudges a managed handle by one step along a single axis according to its current <see cref="Handle.Type"/>.
+        /// Uses <see cref="NudgePosition"/> for Position and combined Position modes, <see cref="NudgeRotation"/>
+        /// for Rotation and RotationScale modes, and <see cref="NudgeScale"/> for Scale mode.
+        /// </summary>
+        /// <param name="handle">The managed handle to nudge.</param>
+        /// <param name="axis">Single axis to nudge along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1). Zero is a no-op.</param>
+        /// <returns>True if the nudge was applied; false if skipped (disabled axis, zero direction, or active drag on this handle).</returns>
+        public bool Nudge(Handle handle, HandleAxes axis, float direction = 1f)
+        {
+            if (handle == null) throw new ArgumentNullException(nameof(handle));
+
+            switch (handle.Type)
+            {
+                case HandleType.Position:
+                case HandleType.PositionRotation:
+                case HandleType.PositionScale:
+                case HandleType.All:
+                    return NudgePosition(handle, axis, direction);
+                case HandleType.Rotation:
+                case HandleType.RotationScale:
+                    return NudgeRotation(handle, axis, direction);
+                case HandleType.Scale:
+                    return NudgeScale(handle, axis, direction);
+                default:
+                    throw new ArgumentOutOfRangeException();
+            }
+        }
+
+        /// <summary>
+        /// Nudges a managed handle's position along a single axis by its <see cref="Handle.PositionSnap"/>
+        /// increment (or <see cref="DefaultPositionNudgeStep"/> when snap is zero), respecting
+        /// <see cref="Handle.Axes"/> and <see cref="Handle.Space"/>.
+        /// </summary>
+        /// <param name="handle">The managed handle to nudge.</param>
+        /// <param name="axis">Single axis to nudge along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1). Zero is a no-op.</param>
+        /// <returns>True if the nudge was applied; false if skipped.</returns>
+        public bool NudgePosition(Handle handle, HandleAxes axis, float direction = 1f)
+        {
+            if (!TryPrepareNudge(handle, axis, direction, out var group, out var axisVector))
+                return false;
+
+            var ghost = group.GroupGhost;
+            var snap = Mathf.Abs(Vector3.Dot(handle.PositionSnap, axisVector));
+            var step = snap > 0f ? snap : DefaultPositionNudgeStep;
+            var delta = step * direction;
+
+            var worldAxis = handle.Space == Space.Self
+                ? ghost.transform.rotation * axisVector
+                : axisVector;
+
+            ghost.OnInteractionStart();
+            handle.InteractionStart();
+
+            var targetPosition = ghost.transform.position + worldAxis * delta;
+            if (snap > 0f && handle.SnappingType == SnappingType.Absolute && handle.Space == Space.World)
+            {
+                if (axis == HandleAxes.X) targetPosition.x = SnapUtils.Snap(targetPosition.x, snap);
+                else if (axis == HandleAxes.Y) targetPosition.y = SnapUtils.Snap(targetPosition.y, snap);
+                else if (axis == HandleAxes.Z) targetPosition.z = SnapUtils.Snap(targetPosition.z, snap);
+            }
+            ghost.transform.position = targetPosition;
+
+            ghost.OnInteraction(HandleType.Position);
+            handle.InteractionStay();
+
+            group.UpdateBounds();
+            handle.InteractionEnd();
+            return true;
+        }
+
+        /// <summary>
+        /// Nudges a managed handle's rotation around a single axis by its <see cref="Handle.RotationSnap"/>
+        /// increment (or <see cref="DefaultRotationNudgeStep"/> when snap is zero), respecting
+        /// <see cref="Handle.Axes"/> and <see cref="Handle.Space"/>.
+        /// </summary>
+        /// <param name="handle">The managed handle to nudge.</param>
+        /// <param name="axis">Single axis to rotate around (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1). Zero is a no-op.</param>
+        /// <returns>True if the nudge was applied; false if skipped.</returns>
+        public bool NudgeRotation(Handle handle, HandleAxes axis, float direction = 1f)
+        {
+            if (!TryPrepareNudge(handle, axis, direction, out var group, out var axisVector))
+                return false;
+
+            var ghost = group.GroupGhost;
+            var snap = Mathf.Abs(handle.RotationSnap);
+            var step = snap > 0f ? snap : DefaultRotationNudgeStep;
+            var angleDegrees = step * direction;
+
+            ghost.OnInteractionStart();
+            handle.InteractionStart();
+
+            if (handle.Space == Space.Self)
+            {
+                ghost.transform.localRotation = ghost.transform.localRotation * Quaternion.AngleAxis(angleDegrees, axisVector);
+            }
+            else
+            {
+                ghost.transform.rotation = Quaternion.AngleAxis(angleDegrees, axisVector) * ghost.transform.rotation;
+            }
+
+            ghost.OnInteraction(HandleType.Rotation);
+            handle.InteractionStay();
+
+            group.UpdateBounds();
+            handle.InteractionEnd();
+            return true;
+        }
+
+        /// <summary>
+        /// Nudges a managed handle's scale along a single axis by its <see cref="Handle.ScaleSnap"/>
+        /// increment (or <see cref="DefaultScaleNudgeStep"/> when snap is zero), respecting
+        /// <see cref="Handle.Axes"/>.
+        /// </summary>
+        /// <param name="handle">The managed handle to nudge.</param>
+        /// <param name="axis">Single axis to scale along (<see cref="HandleAxes.X"/>, <see cref="HandleAxes.Y"/>, or <see cref="HandleAxes.Z"/>).</param>
+        /// <param name="direction">Direction and step multiplier (e.g. +1 or -1). Zero is a no-op.</param>
+        /// <returns>True if the nudge was applied; false if skipped.</returns>
+        public bool NudgeScale(Handle handle, HandleAxes axis, float direction = 1f)
+        {
+            if (!TryPrepareNudge(handle, axis, direction, out var group, out var axisVector))
+                return false;
+
+            var ghost = group.GroupGhost;
+            var snap = Mathf.Abs(Vector3.Dot(handle.ScaleSnap, axisVector));
+            var step = snap > 0f ? snap : DefaultScaleNudgeStep;
+            var delta = step * direction;
+
+            ghost.OnInteractionStart();
+            handle.InteractionStart();
+
+            ghost.transform.localScale += axisVector * delta;
+
+            ghost.OnInteraction(HandleType.Scale);
+            handle.InteractionStay();
+
+            group.UpdateBounds();
+            handle.InteractionEnd();
+            return true;
+        }
+
+        private bool TryPrepareNudge(
+            Handle handle,
+            HandleAxes axis,
+            float direction,
+            out TransformGroup group,
+            out Vector3 axisVector)
+        {
+            if (handle == null) throw new ArgumentNullException(nameof(handle));
+            if (!TryGetSingleAxisVector(axis, out axisVector))
+                throw new ArgumentException("Axis must be a single axis (HandleAxes.X, HandleAxes.Y, or HandleAxes.Z).", nameof(axis));
+
+            if (_handleGroupMap == null || !_handleGroupMap.TryGetValue(handle, out group))
+                throw new InvalidOperationException("Handle is not managed by this TransformHandleManager.");
+
+            if (Mathf.Approximately(direction, 0f)) return false;
+            if (!handle.Axes.HasAxis(axis)) return false;
+            if (_draggingHandle != null && _interactedHandle == handle) return false;
+            if (group.GroupGhost == null) return false;
+
+            return true;
+        }
+
+        private static bool TryGetSingleAxisVector(HandleAxes axis, out Vector3 vector)
+        {
+            switch (axis)
+            {
+                case HandleAxes.X:
+                    vector = Vector3.right;
+                    return true;
+                case HandleAxes.Y:
+                    vector = Vector3.up;
+                    return true;
+                case HandleAxes.Z:
+                    vector = Vector3.forward;
+                    return true;
+                default:
+                    vector = Vector3.zero;
+                    return false;
+            }
         }
 
         /// <summary>

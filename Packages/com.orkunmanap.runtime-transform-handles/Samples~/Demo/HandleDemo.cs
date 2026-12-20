@@ -20,6 +20,9 @@ using UnityEngine.UI;
 /// </summary>
 public class HandleDemo : MonoBehaviour
 {
+    private const float CameraOrbitStepDegrees = 15f;
+    private const float CameraZoomStep = 2f;
+
     [Header("Spawned targets")]
     [SerializeField] private int targetCount = 6;
     [SerializeField] private float spacing = 2.5f;
@@ -38,6 +41,7 @@ public class HandleDemo : MonoBehaviour
     private readonly List<Transform> _targets = new List<Transform>();
     private readonly Dictionary<Transform, Handle> _targetToHandle = new Dictionary<Transform, Handle>();
     private Handle _activeHandle;
+    private int _focusedTargetIndex = -1;
     private bool _interacting;
 
     // Mirrors of the active handle's state so the HUD can drive ChangeAxes/ChangeHandleType/etc.
@@ -53,6 +57,7 @@ public class HandleDemo : MonoBehaviour
     private bool _useSettings;
 
     private readonly List<string> _log = new List<string>();
+    private Vector2 _hudScroll;
     private Vector2 _logScroll;
     private float _camYaw, _camPitch = 15f, _camDist = 12f;
 
@@ -95,6 +100,8 @@ public class HandleDemo : MonoBehaviour
             cube.GetComponent<Renderer>().material.color = Palette[i % Palette.Length];
             _targets.Add(cube.transform);
         }
+
+        if (_targets.Count > 0) _focusedTargetIndex = 0;
 
         // FindAnyObjectByType lands in 2021.3.18 / 2022.2; the package's declared minimum is
         // 2021.3.0f1, so fall back to FindObjectOfType to keep the sample compiling there.
@@ -147,7 +154,7 @@ public class HandleDemo : MonoBehaviour
         var panelGo = new GameObject("UI Occlusion Test Panel");
         panelGo.transform.SetParent(canvasGo.transform, false);
         var panel = panelGo.AddComponent<Image>();
-        panel.color = new Color(0.15f, 0.45f, 0.85f, 0.85f); // raycast target by default
+        panel.color = new Color(0.08f, 0.24f, 0.56f, 0.92f); // raycast target by default (8.10:1 contrast with white text over white skybox)
         var rect = panel.rectTransform;
         rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
         rect.pivot = new Vector2(0.5f, 1f);
@@ -195,6 +202,31 @@ public class HandleDemo : MonoBehaviour
     private void HandleSelectionInput()
     {
         if (_interacting) return; // don't pick targets mid-drag
+
+        // Keyboard target cycling and selection (not blocked by mouse pointer UI hover).
+        if (_targets.Count > 0)
+        {
+            if (InputWrapper.GetKeyDown(KeyCode.LeftBracket)) CycleTarget(-1);
+            if (InputWrapper.GetKeyDown(KeyCode.RightBracket)) CycleTarget(1);
+
+            if (InputWrapper.GetKeyDown(KeyCode.Return) || InputWrapper.GetKeyDown(KeyCode.KeypadEnter))
+            {
+                var focused = GetFocusedTarget();
+                if (focused != null)
+                {
+                    var additive = InputWrapper.GetKey(KeyCode.LeftShift) || InputWrapper.GetKey(KeyCode.RightShift);
+                    if (additive && _activeHandle != null) AddToActive(focused);
+                    else SelectSingle(focused);
+                }
+            }
+
+            if (InputWrapper.GetKeyDown(KeyCode.Backspace) || InputWrapper.GetKeyDown(KeyCode.Delete))
+            {
+                var focused = GetFocusedTarget();
+                if (focused != null) Drop(focused);
+            }
+        }
+
         // Respect the same toggle the handle manager uses, so flipping it off in the HUD lets
         // both picking and handle drags pass through the panel (matching the on-screen hint).
         if (_manager.BlockWhenPointerOverUI && PointerOverUi()) return;
@@ -211,6 +243,27 @@ public class HandleDemo : MonoBehaviour
         if (InputWrapper.GetMouseButtonDown(1) && TryPickTarget(out var removed)) Drop(removed);
     }
 
+    private void CycleTarget(int delta)
+    {
+        if (_targets.Count == 0) return;
+        _focusedTargetIndex = _focusedTargetIndex < 0
+            ? 0
+            : (_focusedTargetIndex + delta % _targets.Count + _targets.Count) % _targets.Count;
+        Log($"Focus: {_targets[_focusedTargetIndex].name}");
+    }
+
+    private Transform GetFocusedTarget()
+    {
+        if (_focusedTargetIndex < 0 || _focusedTargetIndex >= _targets.Count) return null;
+        return _targets[_focusedTargetIndex];
+    }
+
+    private void SyncFocusToTarget(Transform target)
+    {
+        var idx = _targets.IndexOf(target);
+        if (idx >= 0) _focusedTargetIndex = idx;
+    }
+
     private bool TryPickTarget(out Transform target)
     {
         target = null;
@@ -223,6 +276,7 @@ public class HandleDemo : MonoBehaviour
 
     private void SelectSingle(Transform target)
     {
+        SyncFocusToTarget(target);
         if (_targetToHandle.ContainsKey(target)) { _activeHandle = _targetToHandle[target]; return; }
 
         var handle = _manager.CreateHandle(target);
@@ -236,6 +290,7 @@ public class HandleDemo : MonoBehaviour
 
     private void AddToActive(Transform target)
     {
+        SyncFocusToTarget(target);
         if (_targetToHandle.ContainsKey(target)) return;
         if (_manager.AddTarget(target, _activeHandle))
         {
@@ -327,14 +382,34 @@ public class HandleDemo : MonoBehaviour
         if (_interacting) return;
         if (InputWrapper.GetMouseButton(2))
         {
-            _camYaw += InputWrapper.GetAxis("Mouse X") * 3f;
-            _camPitch = Mathf.Clamp(_camPitch - InputWrapper.GetAxis("Mouse Y") * 3f, -80f, 80f);
+            StepCameraOrbit(InputWrapper.GetAxis("Mouse X") * 3f, -InputWrapper.GetAxis("Mouse Y") * 3f);
         }
-        _camDist = Mathf.Clamp(_camDist - InputWrapper.GetAxis("Mouse ScrollWheel") * 10f, 3f, 40f);
+        StepCameraZoom(-InputWrapper.GetAxis("Mouse ScrollWheel") * 10f);
+
+        // Keyboard camera orbit (J/L yaw, I/K pitch) and zoom (-/=).
+        if (InputWrapper.GetKeyDown(KeyCode.J)) StepCameraOrbit(-CameraOrbitStepDegrees, 0f);
+        if (InputWrapper.GetKeyDown(KeyCode.L)) StepCameraOrbit(CameraOrbitStepDegrees, 0f);
+        if (InputWrapper.GetKeyDown(KeyCode.I)) StepCameraOrbit(0f, CameraOrbitStepDegrees);
+        if (InputWrapper.GetKeyDown(KeyCode.K)) StepCameraOrbit(0f, -CameraOrbitStepDegrees);
+        if (InputWrapper.GetKeyDown(KeyCode.Minus) || InputWrapper.GetKeyDown(KeyCode.KeypadMinus))
+            StepCameraZoom(CameraZoomStep);
+        if (InputWrapper.GetKeyDown(KeyCode.Equals) || InputWrapper.GetKeyDown(KeyCode.KeypadPlus))
+            StepCameraZoom(-CameraZoomStep);
 
         var rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
         _camera.transform.position = rot * new Vector3(0f, 0f, -_camDist) + Vector3.up * 0.5f;
         _camera.transform.LookAt(Vector3.up * 0.5f);
+    }
+
+    private void StepCameraOrbit(float deltaYaw, float deltaPitch)
+    {
+        _camYaw += deltaYaw;
+        _camPitch = Mathf.Clamp(_camPitch + deltaPitch, -80f, 80f);
+    }
+
+    private void StepCameraZoom(float deltaDist)
+    {
+        _camDist = Mathf.Clamp(_camDist + deltaDist, 3f, 40f);
     }
 
     private void Log(string msg)
@@ -385,12 +460,63 @@ public class HandleDemo : MonoBehaviour
         var prevSkin = GUI.skin;
         GUI.skin = _skin;
 
+        if (_activeHandle != null)
+        {
+            _type = _activeHandle.Type;
+            _space = _activeHandle.Space;
+        }
+
         GUILayout.BeginArea(new Rect(10, 10, 360, Screen.height - 20), _panelStyle);
+        _hudScroll = GUILayout.BeginScrollView(_hudScroll);
         GUILayout.Label("<size=17><b>Transform Handles — Demo</b></size>");
         GUILayout.Label($"Targets: {_targets.Count}   Selected: {_targetToHandle.Count}   " +
                         $"Active: {(_activeHandle ? "yes" : "none")}");
-        GUILayout.Label("LMB select · Shift+LMB add · RMB drop · MMB orbit · wheel zoom");
-        GUILayout.Label("Keys: W/E/R Pos/Rot/Scale · A All · X space · Z pivot");
+        GUILayout.Label("Mouse: LMB select · Shift+LMB add · RMB drop · MMB orbit · wheel zoom");
+        GUILayout.Label("Keys: [/] target · Enter select · Shift+Enter add · Del drop");
+        GUILayout.Label("Keys: W/E/R/A mode · X space · Z pivot · Arrows/,/. nudge · IJKL/-= cam");
+        GUILayout.Space(6);
+
+        var focused = GetFocusedTarget();
+        var focusedLabel = focused != null
+            ? (_targetToHandle.ContainsKey(focused) ? $"{focused.name} (selected)" : focused.name)
+            : "none";
+        GUILayout.Label($"Focused target: <b>{focusedLabel}</b>");
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Prev")) CycleTarget(-1);
+        if (GUILayout.Button("Next")) CycleTarget(1);
+        var prevEnabled = GUI.enabled;
+        GUI.enabled = focused != null;
+        if (GUILayout.Button("Select") && focused != null) SelectSingle(focused);
+        GUI.enabled = focused != null && _activeHandle != null;
+        if (GUILayout.Button("+ Group") && focused != null) AddToActive(focused);
+        GUI.enabled = focused != null && _targetToHandle.ContainsKey(focused);
+        if (GUILayout.Button("Drop") && focused != null) Drop(focused);
+        GUI.enabled = prevEnabled;
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(4);
+        GUILayout.Label("Nudge active handle");
+        GUI.enabled = _activeHandle != null;
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("-X") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.X, -1f);
+        if (GUILayout.Button("+X") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.X, 1f);
+        if (GUILayout.Button("-Y") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.Y, -1f);
+        if (GUILayout.Button("+Y") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.Y, 1f);
+        if (GUILayout.Button("-Z") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.Z, -1f);
+        if (GUILayout.Button("+Z") && _activeHandle != null) _manager.Nudge(_activeHandle, HandleAxes.Z, 1f);
+        GUILayout.EndHorizontal();
+        GUI.enabled = prevEnabled;
+
+        GUILayout.Space(4);
+        GUILayout.Label("Camera step");
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Yaw-")) StepCameraOrbit(-CameraOrbitStepDegrees, 0f);
+        if (GUILayout.Button("Yaw+")) StepCameraOrbit(CameraOrbitStepDegrees, 0f);
+        if (GUILayout.Button("Pitch+")) StepCameraOrbit(0f, CameraOrbitStepDegrees);
+        if (GUILayout.Button("Pitch-")) StepCameraOrbit(0f, -CameraOrbitStepDegrees);
+        if (GUILayout.Button("Zoom-")) StepCameraZoom(CameraZoomStep);
+        if (GUILayout.Button("Zoom+")) StepCameraZoom(-CameraZoomStep);
+        GUILayout.EndHorizontal();
         GUILayout.Space(6);
 
         EnumRow("Type", ref _type, () => { if (_activeHandle != null) TransformHandleManager.ChangeHandleType(_activeHandle, _type); });
@@ -428,6 +554,7 @@ public class HandleDemo : MonoBehaviour
         foreach (var line in _log) GUILayout.Label(line);
         GUILayout.EndScrollView();
 
+        GUILayout.EndScrollView();
         GUILayout.EndArea();
 
         GUI.skin = prevSkin;
