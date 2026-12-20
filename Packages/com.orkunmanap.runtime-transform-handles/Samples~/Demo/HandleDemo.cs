@@ -52,8 +52,12 @@ public class HandleDemo : MonoBehaviour
     private bool _autoScale = true;
     private bool _useSettings;
 
+    private const float MinTargetSize = 24f;
+    private const float ControlSpacing = 4f;
+
     private readonly List<string> _log = new List<string>();
     private Vector2 _logScroll;
+    private Vector2 _hudScroll;
     private float _camYaw, _camPitch = 15f, _camDist = 12f;
 
     // Cached HUD styles (default IMGUI skin is tiny and low-contrast over a bright skybox).
@@ -61,6 +65,10 @@ public class HandleDemo : MonoBehaviour
     private GUIStyle _panelStyle;
     private Texture2D _panelTex;
     private bool _uiInit;
+#if TH_UGUI
+    private RectTransform _occlusionPanelRect;
+    private int _lastScreenWidth = -1;
+#endif
 
     // Raycast mask that excludes the handle-gizmo layer so picking ignores gizmo colliders.
     private int _pickMask = ~0;
@@ -141,7 +149,8 @@ public class HandleDemo : MonoBehaviour
         var canvasGo = new GameObject("Demo UI Canvas");
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvasGo.AddComponent<CanvasScaler>();
+        var scaler = canvasGo.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
         canvasGo.AddComponent<GraphicRaycaster>();
 
         var panelGo = new GameObject("UI Occlusion Test Panel");
@@ -153,21 +162,37 @@ public class HandleDemo : MonoBehaviour
         rect.pivot = new Vector2(0.5f, 1f);
         rect.sizeDelta = new Vector2(420f, 64f);
         rect.anchoredPosition = new Vector2(0f, -12f);
+        _occlusionPanelRect = rect;
+        _lastScreenWidth = -1;
+        UpdateOcclusionBannerLayout();
 
         var labelGo = new GameObject("Label");
         labelGo.transform.SetParent(panelGo.transform, false);
         var label = labelGo.AddComponent<Text>();
         label.text = "uGUI panel — clicks here must NOT move objects\n(toggle the guard in the HUD)";
         label.alignment = TextAnchor.MiddleCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
         label.color = Color.white;
         label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")
                      ?? Resources.GetBuiltinResource<Font>("Arial.ttf");
         var labelRect = label.rectTransform;
         labelRect.anchorMin = Vector2.zero;
         labelRect.anchorMax = Vector2.one;
-        labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+        labelRect.offsetMin = new Vector2(8f, 4f);
+        labelRect.offsetMax = new Vector2(-8f, -4f);
 #endif
     }
+
+#if TH_UGUI
+    private void UpdateOcclusionBannerLayout()
+    {
+        if (_occlusionPanelRect == null || Screen.width == _lastScreenWidth) return;
+        _lastScreenWidth = Screen.width;
+        var width = Mathf.Min(420f, Mathf.Max(200f, Screen.width - 24f));
+        var height = width < 360f ? 76f : 64f;
+        _occlusionPanelRect.sizeDelta = new Vector2(width, height);
+    }
+#endif
 
     // True while the pointer is over a uGUI element, so the demo's own target picking respects
     // UI occlusion the same way the handle manager does. No-op without uGUI.
@@ -186,6 +211,9 @@ public class HandleDemo : MonoBehaviour
 
     private void Update()
     {
+#if TH_UGUI
+        UpdateOcclusionBannerLayout();
+#endif
         HandleSelectionInput();
         OrbitCamera();
     }
@@ -364,12 +392,19 @@ public class HandleDemo : MonoBehaviour
         _skin.hideFlags = HideFlags.HideAndDontSave;
         _skin.label.fontSize = 14;
         _skin.label.richText = true;
+        _skin.label.wordWrap = true;
         _skin.label.normal.textColor = Color.white;
         _skin.button.fontSize = 14;
+        _skin.button.wordWrap = true;
+        _skin.button.margin = new RectOffset(4, 4, 4, 4);
         foreach (var st in new[] { _skin.toggle.normal, _skin.toggle.onNormal, _skin.toggle.hover,
                                    _skin.toggle.onHover, _skin.toggle.active, _skin.toggle.onActive })
             st.textColor = Color.white;
         _skin.toggle.fontSize = 14;
+        _skin.toggle.wordWrap = true;
+        _skin.toggle.margin = new RectOffset(4, 4, 4, 4);
+        _skin.horizontalSlider.margin = new RectOffset(4, 4, 4, 4);
+        _skin.horizontalSlider.fixedHeight = 0f;
     }
 
     private void OnDestroy()
@@ -385,7 +420,11 @@ public class HandleDemo : MonoBehaviour
         var prevSkin = GUI.skin;
         GUI.skin = _skin;
 
-        GUILayout.BeginArea(new Rect(10, 10, 360, Screen.height - 20), _panelStyle);
+        var hudWidth = Mathf.Clamp(Screen.width - 20f, 200f, 360f);
+        var hudHeight = Mathf.Max(0f, Screen.height - 20f);
+        GUILayout.BeginArea(new Rect(10f, 10f, hudWidth, hudHeight), _panelStyle);
+        _hudScroll = GUILayout.BeginScrollView(_hudScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
+
         GUILayout.Label("<size=17><b>Transform Handles — Demo</b></size>");
         GUILayout.Label($"Targets: {_targets.Count}   Selected: {_targetToHandle.Count}   " +
                         $"Active: {(_activeHandle ? "yes" : "none")}");
@@ -393,10 +432,10 @@ public class HandleDemo : MonoBehaviour
         GUILayout.Label("Keys: W/E/R Pos/Rot/Scale · A All · X space · Z pivot");
         GUILayout.Space(6);
 
-        EnumRow("Type", ref _type, () => { if (_activeHandle != null) TransformHandleManager.ChangeHandleType(_activeHandle, _type); });
-        EnumRow("Axes", ref _axes, () => { if (_activeHandle != null) _activeHandle.Axes = _axes; });
-        EnumRow("Space", ref _space, () => { if (_activeHandle != null) _manager.ChangeHandleSpace(_activeHandle, _space); });
-        EnumRow("Snap mode", ref _snapType, ApplySnapping);
+        EnumRow("Type", ref _type, hudWidth, () => { if (_activeHandle != null) TransformHandleManager.ChangeHandleType(_activeHandle, _type); });
+        EnumRow("Axes", ref _axes, hudWidth, () => { if (_activeHandle != null) _activeHandle.Axes = _axes; });
+        EnumRow("Space", ref _space, hudWidth, () => { if (_activeHandle != null) _manager.ChangeHandleSpace(_activeHandle, _space); });
+        EnumRow("Snap mode", ref _snapType, hudWidth, ApplySnapping);
 
         GUILayout.Space(4);
         Slider("Position snap", ref _posSnap, 0f, 5f, ApplySnapping);
@@ -406,20 +445,24 @@ public class HandleDemo : MonoBehaviour
         GUILayout.Space(4);
         Slider("Handle scale", ref _scaleMultiplier, 0.1f, 10f, () => _activeHandle?.SetScale(_scaleMultiplier));
 
-        var auto = GUILayout.Toggle(_autoScale, " Auto-scale with distance");
+        var auto = GUILayout.Toggle(_autoScale, " Auto-scale with distance", GUILayout.MinHeight(MinTargetSize));
         if (auto != _autoScale) { _autoScale = auto; if (_activeHandle != null) _activeHandle.AutoScale = _autoScale; }
+        GUILayout.Space(ControlSpacing);
 
-        var useSettings = GUILayout.Toggle(_useSettings, " Apply runtime Settings asset");
+        var useSettings = GUILayout.Toggle(_useSettings, " Apply runtime Settings asset", GUILayout.MinHeight(MinTargetSize));
         if (useSettings != _useSettings) { _useSettings = useSettings; if (_useSettings && _activeHandle != null) _activeHandle.ApplySettings(_settings); }
+        GUILayout.Space(ControlSpacing);
 
-        var blockUi = GUILayout.Toggle(_manager.BlockWhenPointerOverUI, " Block interaction over UI");
+        var blockUi = GUILayout.Toggle(_manager.BlockWhenPointerOverUI, " Block interaction over UI", GUILayout.MinHeight(MinTargetSize));
         if (blockUi != _manager.BlockWhenPointerOverUI) _manager.BlockWhenPointerOverUI = blockUi;
         GUILayout.Label("<size=11>Click the blue panel (top): blocked when on, drags through when off.</size>");
+        GUILayout.Space(ControlSpacing);
 
         GUILayout.Space(6);
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("Group all")) GroupAll();
-        if (GUILayout.Button("Destroy all")) DestroyAll();
+        if (GUILayout.Button("Group all", GUILayout.MinHeight(MinTargetSize))) GroupAll();
+        GUILayout.Space(ControlSpacing);
+        if (GUILayout.Button("Destroy all", GUILayout.MinHeight(MinTargetSize))) DestroyAll();
         GUILayout.EndHorizontal();
 
         GUILayout.Space(6);
@@ -428,32 +471,38 @@ public class HandleDemo : MonoBehaviour
         foreach (var line in _log) GUILayout.Label(line);
         GUILayout.EndScrollView();
 
+        GUILayout.EndScrollView();
         GUILayout.EndArea();
 
         GUI.skin = prevSkin;
     }
 
-    private void EnumRow<T>(string label, ref T value, System.Action onChange) where T : System.Enum
+    private void EnumRow<T>(string label, ref T value, float hudWidth, System.Action onChange) where T : System.Enum
     {
         GUILayout.Label($"{label}: <b>{value}</b>");
         var names = System.Enum.GetNames(typeof(T));
         var current = System.Array.IndexOf(names, value.ToString());
-        // Fewer, wider columns when names are long so they don't clip (e.g. PositionRotation).
+        // Fewer, wider columns when names are long or HUD is narrow so labels don't clip (e.g. PositionRotation).
         var maxLen = names.Max(n => n.Length);
         var cols = maxLen <= 6 ? 4 : maxLen <= 10 ? 3 : 2;
-        var picked = GUILayout.SelectionGrid(current, names, cols);
+        if (hudWidth < 340f) cols = Mathf.Max(1, cols - 1);
+        cols = Mathf.Min(cols, names.Length);
+        var rows = Mathf.CeilToInt((float)names.Length / cols);
+        var picked = GUILayout.SelectionGrid(current, names, cols, GUILayout.MinHeight(rows * (MinTargetSize + ControlSpacing)));
         if (picked != current)
         {
             value = (T)System.Enum.Parse(typeof(T), names[picked]);
             onChange();
         }
+        GUILayout.Space(ControlSpacing);
     }
 
     private static void Slider(string label, ref float value, float min, float max, System.Action onChange)
     {
         GUILayout.Label($"{label}: {value:0.00}");
-        var v = GUILayout.HorizontalSlider(value, min, max);
+        var v = GUILayout.HorizontalSlider(value, min, max, GUILayout.MinHeight(MinTargetSize));
         if (!Mathf.Approximately(v, value)) { value = v; onChange(); }
+        GUILayout.Space(ControlSpacing);
     }
 }
 
