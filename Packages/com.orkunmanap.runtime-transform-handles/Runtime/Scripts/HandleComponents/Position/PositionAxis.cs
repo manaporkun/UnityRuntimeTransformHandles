@@ -27,9 +27,6 @@ namespace TransformHandles
         private Transform _coneTransform;
         private Transform _cameraTransform;
 
-        private Material _coneMaterial;
-        private Material _lineMaterial;
-
         /// <summary>
         /// Initializes the position axis component.
         /// </summary>
@@ -45,10 +42,7 @@ namespace TransformHandles
             _coneTransform = _coneGameObject.transform;
             _cameraTransform = _handleCamera.transform;
 
-            // Instantiate materials once; Initialize is re-runnable via Handle.ChangeAxes
-            // and MeshRenderer.material allocates a new instance on every access.
-            if (_coneMaterial == null) _coneMaterial = coneMeshRenderer.material;
-            if (_lineMaterial == null) _lineMaterial = lineMeshRenderer.material;
+            RegisterMaterials(coneMeshRenderer, lineMeshRenderer);
 
             // Capture the axis in the handle-local frame so it stays canonical regardless of the
             // handle's current world rotation. Using the world-space cone.up directly meant that
@@ -116,29 +110,6 @@ namespace TransformHandles
             var rayHitPoint = _rAxisRay.GetPoint(closestT);
 
             _interactionOffset = _startPosition - rayHitPoint;
-        }
-
-        /// <inheritdoc/>
-        public override void SetColor(Color color)
-        {
-            if (_coneMaterial.color != color) _coneMaterial.color = color;
-            if (_lineMaterial.color != color) _lineMaterial.color = color;
-        }
-
-        /// <inheritdoc/>
-        public override void SetDefaultColor()
-        {
-            if (_coneMaterial.color != DefaultColor) _coneMaterial.color = DefaultColor;
-            if (_lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
-        }
-
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            // Destroy the material instances created in Initialize; renderer.material clones
-            // leak per handle create/destroy cycle otherwise.
-            if (_coneMaterial != null) Destroy(_coneMaterial);
-            if (_lineMaterial != null) Destroy(_lineMaterial);
         }
 
         private bool _lastVisible;

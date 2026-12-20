@@ -15,7 +15,6 @@ namespace TransformHandles
         private Vector3 _startScale;
         private Vector2 _startMousePosition;
         private Vector3 _uniformScaleDirection;
-        private Material _cubeMaterial;
 
         /// <summary>
         /// Initializes the global scale component.
@@ -28,9 +27,7 @@ namespace TransformHandles
             _axis = axis;
             DefaultColor = defaultColor;
 
-            // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
-            // and MeshRenderer.material allocates a new instance on every access.
-            if (_cubeMaterial == null) _cubeMaterial = cubeMeshRenderer.material;
+            RegisterMaterial(cubeMeshRenderer);
         }
 
         /// <inheritdoc/>
@@ -81,26 +78,6 @@ namespace TransformHandles
 
             var cameraTransform = camera.transform;
             _uniformScaleDirection = (cameraTransform.right + cameraTransform.up).normalized;
-        }
-
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            // Destroy the material instance created in Initialize; renderer.material clones
-            // leak per handle create/destroy cycle otherwise.
-            if (_cubeMaterial != null) Destroy(_cubeMaterial);
-        }
-
-        /// <inheritdoc/>
-        public override void SetColor(Color color)
-        {
-            if (_cubeMaterial.color != color) _cubeMaterial.color = color;
-        }
-
-        /// <inheritdoc/>
-        public override void SetDefaultColor()
-        {
-            if (_cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
         }
 
         private float GetActiveScaleSnap()

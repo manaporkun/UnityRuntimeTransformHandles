@@ -25,9 +25,6 @@ namespace TransformHandles
         private float _lineMeshLength;
         private float _lastDelta = float.NaN;
 
-        private Material _cubeMaterial;
-        private Material _lineMaterial;
-
         /// <summary>
         /// Initializes the scale axis component.
         /// </summary>
@@ -41,10 +38,7 @@ namespace TransformHandles
 
             _handleCamera = ParentHandle.HandleCamera;
 
-            // Instantiate materials once; Initialize is re-runnable via Handle.ChangeAxes
-            // and MeshRenderer.material allocates a new instance on every access.
-            if (_cubeMaterial == null) _cubeMaterial = cubeMeshRenderer.material;
-            if (_lineMaterial == null) _lineMaterial = lineMeshRenderer.material;
+            RegisterMaterials(cubeMeshRenderer, lineMeshRenderer);
 
             Delta = 0f;
             _lastDelta = float.NaN;
@@ -146,29 +140,6 @@ namespace TransformHandles
             base.EndInteraction();
             _lastDelta = float.NaN;
             ApplyVisualDelta(1f);
-        }
-
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            // Destroy the material instances created in Initialize; renderer.material clones
-            // leak per handle create/destroy cycle otherwise.
-            if (_cubeMaterial != null) Destroy(_cubeMaterial);
-            if (_lineMaterial != null) Destroy(_lineMaterial);
-        }
-
-        /// <inheritdoc/>
-        public override void SetColor(Color color)
-        {
-            if (_cubeMaterial.color != color) _cubeMaterial.color = color;
-            if (_lineMaterial.color != color) _lineMaterial.color = color;
-        }
-
-        /// <inheritdoc/>
-        public override void SetDefaultColor()
-        {
-            if (_cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
-            if (_lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
         }
 
         private float GetAxisStartScale()

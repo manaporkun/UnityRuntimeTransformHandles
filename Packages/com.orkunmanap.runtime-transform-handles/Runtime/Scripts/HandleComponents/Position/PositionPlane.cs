@@ -27,7 +27,6 @@ namespace TransformHandles
         private GameObject _quadGameObject;
         private Transform _quadTransform;
         private Transform _cameraTransform;
-        private Material _quadMaterial;
 
         /// <summary>
         /// Initializes the position plane component.
@@ -51,9 +50,7 @@ namespace TransformHandles
             _quadTransform = _quadGameObject.transform;
             _cameraTransform = _handleCamera.transform;
 
-            // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
-            // and MeshRenderer.material allocates a new instance on every access.
-            if (_quadMaterial == null) _quadMaterial = quadMeshRenderer.material;
+            RegisterMaterial(quadMeshRenderer);
 
             _quadTransform.localPosition = (_axis1 + _axis2) * PlaneVisualOffset;
 
@@ -137,14 +134,6 @@ namespace TransformHandles
             _quadTransform.localPosition = (axis1 + axis2) * PlaneVisualOffset;
         }
 
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
-            // Destroy the material instance created in Initialize; renderer.material clones
-            // leak per handle create/destroy cycle otherwise.
-            if (_quadMaterial != null) Destroy(_quadMaterial);
-        }
-
         private bool _lastNotVisible;
         private bool _visibilitySet;
 
@@ -156,18 +145,6 @@ namespace TransformHandles
             _lastNotVisible = notVisible;
             _visibilitySet = true;
             _quadGameObject.SetActive(notVisible);
-        }
-
-        /// <inheritdoc/>
-        public override void SetColor(Color color)
-        {
-            if (_quadMaterial.color != color) _quadMaterial.color = color;
-        }
-
-        /// <inheritdoc/>
-        public override void SetDefaultColor()
-        {
-            if (_quadMaterial.color != DefaultColor) _quadMaterial.color = DefaultColor;
         }
     }
 }

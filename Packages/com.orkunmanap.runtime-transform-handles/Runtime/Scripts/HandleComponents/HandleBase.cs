@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace TransformHandles
@@ -28,6 +29,9 @@ namespace TransformHandles
         /// <summary>The point where the interaction started.</summary>
         protected Vector3 HitPoint;
 
+        private List<Material> _ownedMaterials;
+        private List<MeshRenderer> _registeredRenderers;
+
         /// <summary>The change in value during interaction.</summary>
         public float Delta { get; set; }
 
@@ -37,6 +41,21 @@ namespace TransformHandles
 
         protected virtual void OnDestroy()
         {
+            // Destroy material instances cloned by RegisterMaterial; renderer.material clones
+            // leak per handle create/destroy cycle otherwise. Externally assigned Material is untouched.
+            if (_ownedMaterials != null)
+            {
+                for (var i = 0; i < _ownedMaterials.Count; i++)
+                {
+                    if (_ownedMaterials[i] != null)
+                        Destroy(_ownedMaterials[i]);
+                }
+
+                _ownedMaterials.Clear();
+            }
+
+            _registeredRenderers?.Clear();
+
             // Clear event subscribers to prevent memory leaks
             InteractionStart = null;
             InteractionEnd = null;
@@ -44,12 +63,48 @@ namespace TransformHandles
         }
 
         /// <summary>
+        /// Clones and registers a renderer's material for color updates and teardown.
+        /// Idempotent per renderer so repeated Initialize calls reuse the existing instance.
+        /// </summary>
+        /// <param name="renderer">The mesh renderer whose material should be managed.</param>
+        protected void RegisterMaterial(MeshRenderer renderer)
+        {
+            if (renderer == null) return;
+
+            if (_registeredRenderers == null)
+            {
+                _registeredRenderers = new List<MeshRenderer>(2);
+                _ownedMaterials = new List<Material>(2);
+            }
+            else if (_registeredRenderers.Contains(renderer))
+            {
+                return;
+            }
+
+            _registeredRenderers.Add(renderer);
+            var material = renderer.material;
+            if (material != null)
+                _ownedMaterials.Add(material);
+        }
+
+        /// <summary>
+        /// Clones and registers two renderers' materials for color updates and teardown.
+        /// Idempotent per renderer so repeated Initialize calls reuse existing instances.
+        /// </summary>
+        /// <param name="first">The first mesh renderer whose material should be managed.</param>
+        /// <param name="second">The second mesh renderer whose material should be managed.</param>
+        protected void RegisterMaterials(MeshRenderer first, MeshRenderer second)
+        {
+            RegisterMaterial(first);
+            RegisterMaterial(second);
+        }
+
+        /// <summary>
         /// Resets the component to its default color.
         /// </summary>
         public virtual void SetDefaultColor()
         {
-            if (Material != null && Material.color != DefaultColor)
-                Material.color = DefaultColor;
+            ApplyColor(DefaultColor);
         }
 
         /// <summary>
@@ -58,6 +113,23 @@ namespace TransformHandles
         /// <param name="color">The color to apply.</param>
         public virtual void SetColor(Color color)
         {
+            ApplyColor(color);
+        }
+
+        private void ApplyColor(Color color)
+        {
+            if (_ownedMaterials != null && _ownedMaterials.Count > 0)
+            {
+                for (var i = 0; i < _ownedMaterials.Count; i++)
+                {
+                    var ownedMaterial = _ownedMaterials[i];
+                    if (ownedMaterial != null && ownedMaterial.color != color)
+                        ownedMaterial.color = color;
+                }
+
+                return;
+            }
+
             if (Material != null && Material.color != color)
                 Material.color = color;
         }

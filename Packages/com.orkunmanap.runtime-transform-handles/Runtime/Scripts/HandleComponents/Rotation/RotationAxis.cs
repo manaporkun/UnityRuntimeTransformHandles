@@ -24,7 +24,6 @@ namespace TransformHandles
         private Quaternion _startRotation;
 
         private Transform _rotationHandleTransform;
-        private Material _torusMaterial;
 
         /// <summary>
         /// Initializes the rotation axis component.
@@ -42,9 +41,7 @@ namespace TransformHandles
             // ParentHandle was set above; reuse its transform instead of walking the hierarchy again.
             _rotationHandleTransform = ParentHandle.transform;
 
-            // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
-            // and MeshRenderer.material allocates a new instance on every access.
-            if (_torusMaterial == null) _torusMaterial = torusMeshRenderer.material;
+            RegisterMaterial(torusMeshRenderer);
         }
 
         /// <inheritdoc/>
@@ -132,21 +129,6 @@ namespace TransformHandles
         {
             base.OnDestroy();
             if (_arcMesh != null) Destroy(_arcMesh);
-            // Destroy the material instance created in Initialize; renderer.material clones
-            // leak per handle create/destroy cycle otherwise.
-            if (_torusMaterial != null) Destroy(_torusMaterial);
-        }
-
-        /// <inheritdoc/>
-        public override void SetColor(Color color)
-        {
-            if (_torusMaterial.color != color) _torusMaterial.color = color;
-        }
-
-        /// <inheritdoc/>
-        public override void SetDefaultColor()
-        {
-            if (_torusMaterial.color != DefaultColor) _torusMaterial.color = DefaultColor;
         }
     }
 }
