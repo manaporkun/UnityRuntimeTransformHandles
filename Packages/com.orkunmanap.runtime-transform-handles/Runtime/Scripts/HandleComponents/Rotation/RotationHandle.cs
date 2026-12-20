@@ -42,6 +42,10 @@ namespace TransformHandles
             _parentHandle = handle;
             transform.SetParent(_parentHandle.transform, false);
 
+            if (_xAxis != null) _xAxis.SetAxisMetadata("Rotation: X", HandleAxisRole.X);
+            if (_yAxis != null) _yAxis.SetAxisMetadata("Rotation: Y", HandleAxisRole.Y);
+            if (_zAxis != null) _zAxis.SetAxisMetadata("Rotation: Z", HandleAxisRole.Z);
+
             var hasX = handle.Axes.HasAxis(HandleAxes.X);
             var hasY = handle.Axes.HasAxis(HandleAxes.Y);
             var hasZ = handle.Axes.HasAxis(HandleAxes.Z);
@@ -54,6 +58,13 @@ namespace TransformHandles
 
             _zAxis.gameObject.SetActive(hasZ);
             if (hasZ) _zAxis.Initialize(handle, Vector3.forward);
+        }
+
+        internal void ApplyAppearance(HandleAppearance appearance)
+        {
+            if (_xAxis != null) _xAxis.SetBaseColor(appearance.xAxisColor, preserveAlpha: true);
+            if (_yAxis != null) _yAxis.SetBaseColor(appearance.yAxisColor, preserveAlpha: true);
+            if (_zAxis != null) _zAxis.SetBaseColor(appearance.zAxisColor, preserveAlpha: true);
         }
     }
 }

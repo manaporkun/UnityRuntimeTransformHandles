@@ -63,7 +63,11 @@ Handles require a dedicated physics layer (default name `TransformHandle`). Crea
 | `void ChangeHandlePivot(TransformGroup, bool originToCenter)` | Toggle pivot vs. bounds-center origin. |
 | `Camera MainCamera` | Camera used for raycasting (settable; falls back to `Camera.main`). |
 | `IReadOnlyCollection<Transform> GetTargets(Handle)` | The objects a handle manipulates (live, read-only). |
-| `TransformHandleSettings Settings` | Optional settings asset (overrides serialized defaults). |
+| `TransformHandleSettings Settings` | Optional settings asset (overrides serialized defaults and applies appearance settings to active and newly created handles). |
+| `HandleBase HoveredComponent` | The handle axis/plane currently under the pointer, or `null`. |
+| `HandleBase ActiveComponent` | The handle axis/plane currently being dragged, or `null`. |
+| `event Action<HandleBase> OnHoveredComponentChanged` | Fired whenever `HoveredComponent` changes (subscribe to render non-color HUD readouts). |
+| `float HoverScaleMultiplier` | Non-color scale emphasis applied to the hovered handle control (default `1.1`). |
 
 ### `Handle`
 
@@ -79,7 +83,16 @@ Handles require a dedicated physics layer (default name `TransformHandle`). Crea
 | `Vector3 PositionSnap` / `float RotationSnap` / `Vector3 ScaleSnap` | Snap increments (0 = off). |
 | `bool AutoScale` / `float ScaleMultiplier` / `AutoScaleSizeInPixels` | Constant on-screen sizing. |
 | events `OnInteractionStartEvent` / `OnInteractionEvent` / `OnInteractionEndEvent` / `OnHandleDestroyedEvent` | `Action<Handle>`. Inspector-friendly `*UnityEvent` mirrors exist. |
-| `void ApplySettings(TransformHandleSettings)` | Apply scale/appearance from a settings asset. |
+| `void ApplySettings(TransformHandleSettings)` | Apply scale and axis/global colors from a settings asset (persists across `Type` and `Axes` rebuilds). |
+| `void ApplyAppearance(HandleAppearance)` | Apply scale and axis/global colors directly from a `HandleAppearance` struct (includes `HandleAppearance.Default` and `HandleAppearance.ColorblindSafe`). |
+
+### `HandleBase`
+
+| Member | Description |
+|--------|-------------|
+| `string AxisLabel` | Read-only non-color label for this control (for example, `Position: X`, `Position: XZ Plane`, `Rotation: Y`, `Scale: Uniform`). |
+| `HandleAxisRole AxisRole` | Semantic axis/plane role (`X`, `Y`, `Z`, `XY`, `XZ`, `YZ`, `Uniform`). |
+| `void SetBaseColor(Color color, bool preserveAlpha = true)` | Updates the base color at runtime and persists it across `Initialize` rebuilds while optionally preserving translucent alpha. |
 
 > `Handle.Target` is `[Obsolete]` — it returns the **pivot**, not the selected object. Use `Pivot`
 > for the pivot or `Targets` for the manipulated objects.

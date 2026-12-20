@@ -61,6 +61,13 @@ namespace TransformHandles
         {
             _parentHandle = handle;
 
+            if (_xAxis != null) _xAxis.SetAxisMetadata("Position: X", HandleAxisRole.X);
+            if (_yAxis != null) _yAxis.SetAxisMetadata("Position: Y", HandleAxisRole.Y);
+            if (_zAxis != null) _zAxis.SetAxisMetadata("Position: Z", HandleAxisRole.Z);
+            if (_yPlane != null) _yPlane.SetAxisMetadata("Position: XY Plane", HandleAxisRole.XY);
+            if (_xPlane != null) _xPlane.SetAxisMetadata("Position: XZ Plane", HandleAxisRole.XZ);
+            if (_zPlane != null) _zPlane.SetAxisMetadata("Position: YZ Plane", HandleAxisRole.YZ);
+
             // Planes ship as children of their corresponding axis GameObjects in the prefab.
             // Reparent them onto this handle so masking an axis off doesn't also hide the plane.
             if (_xPlane.transform.parent != transform) _xPlane.transform.SetParent(transform, true);
@@ -95,6 +102,19 @@ namespace TransformHandles
 
             _yPlane.gameObject.SetActive(hasXY);
             if (hasXY) _yPlane.Initialize(handle, Vector3.right, Vector3.up, Vector3.forward);
+        }
+
+        internal void ApplyAppearance(HandleAppearance appearance)
+        {
+            if (_xAxis != null) _xAxis.SetBaseColor(appearance.xAxisColor, preserveAlpha: true);
+            if (_yAxis != null) _yAxis.SetBaseColor(appearance.yAxisColor, preserveAlpha: true);
+            if (_zAxis != null) _zAxis.SetBaseColor(appearance.zAxisColor, preserveAlpha: true);
+
+            // Planes are colored by their perpendicular axis (matching NativeTransformHandle.prefab):
+            // zPlane=YZ (perp X), xPlane=XZ (perp Y), yPlane=XY (perp Z).
+            if (_zPlane != null) _zPlane.SetBaseColor(appearance.xAxisColor, preserveAlpha: true);
+            if (_xPlane != null) _xPlane.SetBaseColor(appearance.yAxisColor, preserveAlpha: true);
+            if (_yPlane != null) _yPlane.SetBaseColor(appearance.zAxisColor, preserveAlpha: true);
         }
     }
 }

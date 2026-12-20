@@ -31,9 +31,17 @@ public class HandleDemo : MonoBehaviour
         new Color(0.75f, 0.40f, 0.90f), new Color(0.35f, 0.85f, 0.85f),
     };
 
+    private enum DemoPalettePreset
+    {
+        Default,
+        ColorblindSafe
+    }
+
     private Camera _camera;
     private TransformHandleManager _manager;
-    private TransformHandleSettings _settings;
+    private TransformHandleSettings _defaultSettings;
+    private TransformHandleSettings _colorblindSettings;
+    private DemoPalettePreset _palettePreset = DemoPalettePreset.Default;
 
     private readonly List<Transform> _targets = new List<Transform>();
     private readonly Dictionary<Transform, Handle> _targetToHandle = new Dictionary<Transform, Handle>();
@@ -50,7 +58,7 @@ public class HandleDemo : MonoBehaviour
     private float _scaleSnap;
     private float _scaleMultiplier = 1f;
     private bool _autoScale = true;
-    private bool _useSettings;
+    private bool _useSettings = true;
 
     private readonly List<string> _log = new List<string>();
     private Vector2 _logScroll;
@@ -77,8 +85,10 @@ public class HandleDemo : MonoBehaviour
         _manager = TransformHandleManager.Instance;
         _manager.MainCamera = _camera;
 
-        // Build a runtime settings asset (no .asset file needed) to demo Settings injection.
-        _settings = TransformHandleSettings.CreateDefault();
+        // Build runtime settings assets (no .asset files needed) to demo Settings and palette injection.
+        _defaultSettings = TransformHandleSettings.CreateDefault();
+        _colorblindSettings = TransformHandleSettings.CreateColorblindSafe();
+        _manager.Settings = _defaultSettings;
 
         var handleLayer = LayerMask.NameToLayer("TransformHandle");
         _pickMask = handleLayer >= 0 ? ~(1 << handleLayer) : ~0;
@@ -284,8 +294,23 @@ public class HandleDemo : MonoBehaviour
         _activeHandle.Axes = _axes;
         ApplySnapping();
         _activeHandle.AutoScale = _autoScale;
+        if (_useSettings) _activeHandle.ApplySettings(CurrentSettings);
         _activeHandle.SetScale(_scaleMultiplier);
-        if (_useSettings) _activeHandle.ApplySettings(_settings);
+    }
+
+    private TransformHandleSettings CurrentSettings =>
+        _palettePreset == DemoPalettePreset.ColorblindSafe ? _colorblindSettings : _defaultSettings;
+
+    private void ApplyPalettePreset()
+    {
+        var selected = CurrentSettings;
+        _manager.Settings = _useSettings ? selected : null;
+        if (_useSettings && _activeHandle != null)
+        {
+            _activeHandle.ApplySettings(selected);
+            _activeHandle.SetScale(_scaleMultiplier);
+        }
+        Log($"Palette: {_palettePreset}");
     }
 
     private void ApplySnapping()
@@ -307,7 +332,16 @@ public class HandleDemo : MonoBehaviour
         handle.OnHandleDestroyedEvent += OnDestroyed;
     }
 
-    private void OnStart(Handle h) { _interacting = true; Log($"InteractionStart: {h.name}"); }
+    private void OnStart(Handle h)
+    {
+        _interacting = true;
+        var axisLabel = _manager != null && _manager.ActiveComponent != null
+            ? _manager.ActiveComponent.AxisLabel
+            : string.Empty;
+        Log(string.IsNullOrEmpty(axisLabel)
+            ? $"InteractionStart: {h.name}"
+            : $"InteractionStart: {h.name} ({axisLabel})");
+    }
     private void OnStay(Handle h) { /* fires every drag frame */ }
     private void OnEnd(Handle h) { _interacting = false; Log($"InteractionEnd: {h.name}"); }
 
@@ -374,6 +408,8 @@ public class HandleDemo : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (_defaultSettings != null) Destroy(_defaultSettings);
+        if (_colorblindSettings != null) Destroy(_colorblindSettings);
         if (_panelTex != null) Destroy(_panelTex);
         if (_skin != null) Destroy(_skin);
     }
@@ -389,6 +425,15 @@ public class HandleDemo : MonoBehaviour
         GUILayout.Label("<size=17><b>Transform Handles — Demo</b></size>");
         GUILayout.Label($"Targets: {_targets.Count}   Selected: {_targetToHandle.Count}   " +
                         $"Active: {(_activeHandle ? "yes" : "none")}");
+        var hoveredLabel = _manager != null && _manager.HoveredComponent != null &&
+                           !string.IsNullOrEmpty(_manager.HoveredComponent.AxisLabel)
+            ? _manager.HoveredComponent.AxisLabel
+            : "none";
+        var activeLabel = _manager != null && _manager.ActiveComponent != null &&
+                          !string.IsNullOrEmpty(_manager.ActiveComponent.AxisLabel)
+            ? _manager.ActiveComponent.AxisLabel
+            : "none";
+        GUILayout.Label($"Hovered axis: <b>{hoveredLabel}</b>   Dragging: <b>{activeLabel}</b>");
         GUILayout.Label("LMB select · Shift+LMB add · RMB drop · MMB orbit · wheel zoom");
         GUILayout.Label("Keys: W/E/R Pos/Rot/Scale · A All · X space · Z pivot");
         GUILayout.Space(6);
@@ -410,7 +455,13 @@ public class HandleDemo : MonoBehaviour
         if (auto != _autoScale) { _autoScale = auto; if (_activeHandle != null) _activeHandle.AutoScale = _autoScale; }
 
         var useSettings = GUILayout.Toggle(_useSettings, " Apply runtime Settings asset");
-        if (useSettings != _useSettings) { _useSettings = useSettings; if (_useSettings && _activeHandle != null) _activeHandle.ApplySettings(_settings); }
+        if (useSettings != _useSettings)
+        {
+            _useSettings = useSettings;
+            ApplyPalettePreset();
+        }
+
+        EnumRow("Axis palette", ref _palettePreset, ApplyPalettePreset);
 
         var blockUi = GUILayout.Toggle(_manager.BlockWhenPointerOverUI, " Block interaction over UI");
         if (blockUi != _manager.BlockWhenPointerOverUI) _manager.BlockWhenPointerOverUI = blockUi;

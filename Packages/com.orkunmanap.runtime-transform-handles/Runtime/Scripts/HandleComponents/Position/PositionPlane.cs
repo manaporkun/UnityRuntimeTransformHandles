@@ -29,6 +29,9 @@ namespace TransformHandles
         private Transform _cameraTransform;
         private Material _quadMaterial;
 
+        /// <inheritdoc/>
+        protected override Color InitialDefaultColor => defaultColor;
+
         /// <summary>
         /// Initializes the position plane component.
         /// </summary>
@@ -45,7 +48,7 @@ namespace TransformHandles
 
             _handleCamera = ParentHandle.HandleCamera;
 
-            DefaultColor = defaultColor;
+            SyncDefaultColor(defaultColor);
 
             _quadGameObject = quadMeshRenderer.gameObject;
             _quadTransform = _quadGameObject.transform;
@@ -54,6 +57,7 @@ namespace TransformHandles
             // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
             // and MeshRenderer.material allocates a new instance on every access.
             if (_quadMaterial == null) _quadMaterial = quadMeshRenderer.material;
+            if (!IsHovered) SetDefaultColor();
 
             _quadTransform.localPosition = (_axis1 + _axis2) * PlaneVisualOffset;
 
@@ -161,13 +165,13 @@ namespace TransformHandles
         /// <inheritdoc/>
         public override void SetColor(Color color)
         {
-            if (_quadMaterial.color != color) _quadMaterial.color = color;
+            if (_quadMaterial != null && _quadMaterial.color != color) _quadMaterial.color = color;
         }
 
         /// <inheritdoc/>
         public override void SetDefaultColor()
         {
-            if (_quadMaterial.color != DefaultColor) _quadMaterial.color = DefaultColor;
+            if (_quadMaterial != null && _quadMaterial.color != DefaultColor) _quadMaterial.color = DefaultColor;
         }
     }
 }

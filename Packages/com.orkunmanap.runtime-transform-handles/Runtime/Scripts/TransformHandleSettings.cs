@@ -102,6 +102,38 @@ namespace TransformHandles
         public bool AutoScaleHandles => autoScaleHandles;
 
         /// <summary>
+        /// Converts this settings asset's visual fields into a <see cref="HandleAppearance"/> struct.
+        /// </summary>
+        public HandleAppearance ToAppearance()
+        {
+            return new HandleAppearance
+            {
+                xAxisColor = xAxisColor,
+                yAxisColor = yAxisColor,
+                zAxisColor = zAxisColor,
+                globalColor = globalHandleColor,
+                scale = handleScale
+            };
+        }
+
+        /// <summary>
+        /// Copies axis colors, global handle color, and scale from a <see cref="HandleAppearance"/> preset
+        /// into this settings instance.
+        /// </summary>
+        /// <param name="appearance">The appearance preset to apply.</param>
+        public void ApplyAppearance(HandleAppearance appearance)
+        {
+            xAxisColor = appearance.xAxisColor;
+            yAxisColor = appearance.yAxisColor;
+            zAxisColor = appearance.zAxisColor;
+            globalHandleColor = appearance.globalColor;
+            if (appearance.scale > 0f)
+            {
+                handleScale = Mathf.Clamp(appearance.scale, 0.5f, 3f);
+            }
+        }
+
+        /// <summary>
         /// Creates a default settings instance with standard values.
         /// Useful for runtime initialization when no asset is assigned.
         /// </summary>
@@ -109,6 +141,18 @@ namespace TransformHandles
         {
             var settings = CreateInstance<TransformHandleSettings>();
             settings.name = "DefaultSettings";
+            return settings;
+        }
+
+        /// <summary>
+        /// Creates a runtime settings instance preconfigured with <see cref="HandleAppearance.ColorblindSafe"/>
+        /// (Okabe-Ito vermilion, bluish green, sky blue, and yellow tuned for >= 3.0:1 contrast).
+        /// </summary>
+        public static TransformHandleSettings CreateColorblindSafe()
+        {
+            var settings = CreateInstance<TransformHandleSettings>();
+            settings.name = "ColorblindSafeSettings";
+            settings.ApplyAppearance(HandleAppearance.ColorblindSafe);
             return settings;
         }
     }

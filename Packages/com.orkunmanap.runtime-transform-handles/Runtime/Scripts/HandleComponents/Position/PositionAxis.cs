@@ -30,6 +30,9 @@ namespace TransformHandles
         private Material _coneMaterial;
         private Material _lineMaterial;
 
+        /// <inheritdoc/>
+        protected override Color InitialDefaultColor => defaultColor;
+
         /// <summary>
         /// Initializes the position axis component.
         /// </summary>
@@ -57,7 +60,8 @@ namespace TransformHandles
             // a second time -> the drag axis no longer matched the gizmo. Normalized for the
             // unit-direction precondition of MathUtils.ClosestPointOnRay.
             _axis = ParentHandle.transform.InverseTransformDirection(_coneTransform.up).normalized;
-            DefaultColor = defaultColor;
+            SyncDefaultColor(defaultColor);
+            if (!IsHovered) SetDefaultColor();
 
             // Initialize re-runs via Handle.ChangeAxes, which re-enables the axis GameObject but
             // leaves the cone/line children's active state and this cache as they were. Clear the
@@ -121,15 +125,15 @@ namespace TransformHandles
         /// <inheritdoc/>
         public override void SetColor(Color color)
         {
-            if (_coneMaterial.color != color) _coneMaterial.color = color;
-            if (_lineMaterial.color != color) _lineMaterial.color = color;
+            if (_coneMaterial != null && _coneMaterial.color != color) _coneMaterial.color = color;
+            if (_lineMaterial != null && _lineMaterial.color != color) _lineMaterial.color = color;
         }
 
         /// <inheritdoc/>
         public override void SetDefaultColor()
         {
-            if (_coneMaterial.color != DefaultColor) _coneMaterial.color = DefaultColor;
-            if (_lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
+            if (_coneMaterial != null && _coneMaterial.color != DefaultColor) _coneMaterial.color = DefaultColor;
+            if (_lineMaterial != null && _lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
         }
 
         protected override void OnDestroy()

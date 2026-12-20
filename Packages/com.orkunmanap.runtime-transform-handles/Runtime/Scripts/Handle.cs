@@ -41,6 +41,20 @@ namespace TransformHandles
             globalColor = new Color(1f, 0.6f, 0f, 1f),
             scale = 1f
         };
+
+        /// <summary>
+        /// Creates a colorblind-safe appearance based on Okabe-Ito vermilion, bluish green,
+        /// sky blue, and yellow, tuned for at least 3.0:1 non-text contrast against Unity's
+        /// default camera background (#314d79) and dark viewports.
+        /// </summary>
+        public static HandleAppearance ColorblindSafe => new HandleAppearance
+        {
+            xAxisColor = new Color(1.00f, 0.45f, 0.10f, 1f),
+            yAxisColor = new Color(0.00f, 0.78f, 0.72f, 1f),
+            zAxisColor = new Color(0.55f, 0.85f, 1.00f, 1f),
+            globalColor = new Color(0.96f, 0.90f, 0.28f, 1f),
+            scale = 1f
+        };
     }
 
     /// <summary>
@@ -215,11 +229,16 @@ namespace TransformHandles
 
         protected virtual void Awake()
         {
-            PositionHandle = GetComponentInChildren<PositionHandle>();
-            RotationHandle = GetComponentInChildren<RotationHandle>();
-            ScaleHandle = GetComponentInChildren<ScaleHandle>();
+            EnsureSubHandles();
 
             Clear();
+        }
+
+        private void EnsureSubHandles()
+        {
+            if (PositionHandle == null) PositionHandle = GetComponentInChildren<PositionHandle>(true);
+            if (RotationHandle == null) RotationHandle = GetComponentInChildren<RotationHandle>(true);
+            if (ScaleHandle == null) ScaleHandle = GetComponentInChildren<ScaleHandle>(true);
         }
 
         protected virtual void OnEnable()
@@ -457,15 +476,34 @@ namespace TransformHandles
         }
 
         /// <summary>
-        /// Applies the current appearance settings from a TransformHandleSettings asset.
+        /// Applies the axis colors, global handle color, and scale from a <see cref="HandleAppearance"/> struct
+        /// to all child handle components. Persists across <see cref="Type"/> and <see cref="Axes"/> rebuilds.
+        /// </summary>
+        /// <param name="appearance">The appearance values to apply.</param>
+        public void ApplyAppearance(HandleAppearance appearance)
+        {
+            if (appearance.scale > 0f)
+            {
+                handleScaleMultiplier = Mathf.Clamp(appearance.scale, 0.1f, 10f);
+                ApplyScale();
+            }
+
+            EnsureSubHandles();
+            if (PositionHandle != null) PositionHandle.ApplyAppearance(appearance);
+            if (RotationHandle != null) RotationHandle.ApplyAppearance(appearance);
+            if (ScaleHandle != null) ScaleHandle.ApplyAppearance(appearance);
+        }
+
+        /// <summary>
+        /// Applies the current appearance settings (scale, axis colors, and global handle color)
+        /// from a <see cref="TransformHandleSettings"/> asset.
         /// </summary>
         /// <param name="settings">The settings to apply.</param>
         public void ApplySettings(TransformHandleSettings settings)
         {
             if (settings == null) return;
 
-            handleScaleMultiplier = settings.HandleScale;
-            ApplyScale();
+            ApplyAppearance(settings.ToAppearance());
         }
 
         /// <summary>

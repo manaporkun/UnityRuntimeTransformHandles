@@ -28,6 +28,9 @@ namespace TransformHandles
         private Material _cubeMaterial;
         private Material _lineMaterial;
 
+        /// <inheritdoc/>
+        protected override Color InitialDefaultColor => defaultColor;
+
         /// <summary>
         /// Initializes the scale axis component.
         /// </summary>
@@ -37,7 +40,7 @@ namespace TransformHandles
         {
             ParentHandle = handle;
             _axis = axis;
-            DefaultColor = defaultColor;
+            SyncDefaultColor(defaultColor);
 
             _handleCamera = ParentHandle.HandleCamera;
 
@@ -45,6 +48,7 @@ namespace TransformHandles
             // and MeshRenderer.material allocates a new instance on every access.
             if (_cubeMaterial == null) _cubeMaterial = cubeMeshRenderer.material;
             if (_lineMaterial == null) _lineMaterial = lineMeshRenderer.material;
+            if (!IsHovered) SetDefaultColor();
 
             Delta = 0f;
             _lastDelta = float.NaN;
@@ -160,15 +164,15 @@ namespace TransformHandles
         /// <inheritdoc/>
         public override void SetColor(Color color)
         {
-            if (_cubeMaterial.color != color) _cubeMaterial.color = color;
-            if (_lineMaterial.color != color) _lineMaterial.color = color;
+            if (_cubeMaterial != null && _cubeMaterial.color != color) _cubeMaterial.color = color;
+            if (_lineMaterial != null && _lineMaterial.color != color) _lineMaterial.color = color;
         }
 
         /// <inheritdoc/>
         public override void SetDefaultColor()
         {
-            if (_cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
-            if (_lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
+            if (_cubeMaterial != null && _cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
+            if (_lineMaterial != null && _lineMaterial.color != DefaultColor) _lineMaterial.color = DefaultColor;
         }
 
         private float GetAxisStartScale()

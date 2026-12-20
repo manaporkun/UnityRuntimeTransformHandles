@@ -26,6 +26,9 @@ namespace TransformHandles
         private Transform _rotationHandleTransform;
         private Material _torusMaterial;
 
+        /// <inheritdoc/>
+        protected override Color InitialDefaultColor => defaultColor;
+
         /// <summary>
         /// Initializes the rotation axis component.
         /// </summary>
@@ -35,7 +38,7 @@ namespace TransformHandles
         {
             ParentHandle = handle;
             _axis = axis;
-            DefaultColor = defaultColor;
+            SyncDefaultColor(defaultColor);
 
             _handleCamera = ParentHandle.HandleCamera;
 
@@ -45,6 +48,7 @@ namespace TransformHandles
             // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
             // and MeshRenderer.material allocates a new instance on every access.
             if (_torusMaterial == null) _torusMaterial = torusMeshRenderer.material;
+            if (!IsHovered) SetDefaultColor();
         }
 
         /// <inheritdoc/>
@@ -140,13 +144,13 @@ namespace TransformHandles
         /// <inheritdoc/>
         public override void SetColor(Color color)
         {
-            if (_torusMaterial.color != color) _torusMaterial.color = color;
+            if (_torusMaterial != null && _torusMaterial.color != color) _torusMaterial.color = color;
         }
 
         /// <inheritdoc/>
         public override void SetDefaultColor()
         {
-            if (_torusMaterial.color != DefaultColor) _torusMaterial.color = DefaultColor;
+            if (_torusMaterial != null && _torusMaterial.color != DefaultColor) _torusMaterial.color = DefaultColor;
         }
     }
 }
