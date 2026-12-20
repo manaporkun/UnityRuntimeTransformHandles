@@ -40,6 +40,8 @@ namespace TransformHandles
         [SerializeField] private LayerMask layerMask;
         [SerializeField] private string handleLayerName = "TransformHandle";
         [SerializeField] private Color highlightColor = Color.white;
+        [Tooltip("Non-color scale emphasis multiplier applied to the hovered handle control (1.0 disables scale emphasis).")]
+        [SerializeField, Range(1f, 1.5f)] private float hoverScaleMultiplier = 1.1f;
 
         [Tooltip("Opt-in: when enabled, a handle interaction will not start while the pointer is " +
                  "over a uGUI element (requires an EventSystem in the scene). An interaction " +
@@ -57,13 +59,39 @@ namespace TransformHandles
 
         /// <summary>
         /// Gets or sets the settings asset used by this manager.
-        /// When set, the settings asset values override the serialized field values.
+        /// When set, the settings asset values override the serialized field values and
+        /// immediately apply appearance settings to all currently managed handles.
         /// </summary>
         public TransformHandleSettings Settings
         {
             get => settings;
-            set => settings = value;
+            set
+            {
+                settings = value;
+                if (settings != null)
+                {
+                    ApplySettingsToAllHandles(settings);
+                }
+            }
         }
+
+        /// <summary>
+        /// Scale multiplier applied to the currently hovered handle component as a non-color visual cue.
+        /// </summary>
+        public float HoverScaleMultiplier
+        {
+            get => hoverScaleMultiplier;
+            set => hoverScaleMultiplier = Mathf.Clamp(value, 1f, 1.5f);
+        }
+
+        /// <summary>The handle component currently under the pointer, or null when nothing is hovered.</summary>
+        public HandleBase HoveredComponent => _hoveredHandle;
+
+        /// <summary>The handle component currently being dragged, or null when no drag is active.</summary>
+        public HandleBase ActiveComponent => _draggingHandle;
+
+        /// <summary>Event fired whenever <see cref="HoveredComponent"/> changes.</summary>
+        public event Action<HandleBase> OnHoveredComponentChanged;
 
         /// <summary>
         /// Opt-in. When true, a handle interaction will not start while the pointer is over a uGUI
@@ -118,6 +146,13 @@ namespace TransformHandles
         private void OnDisable()
         {
             SceneManager.activeSceneChanged -= OnActiveSceneChanged;
+            ClearHoverState();
+        }
+
+        protected override void OnDestroy()
+        {
+            OnHoveredComponentChanged = null;
+            base.OnDestroy();
         }
 
         protected virtual void OnActiveSceneChanged(Scene arg0, Scene scene)
@@ -205,6 +240,10 @@ namespace TransformHandles
             var transformHandle = Instantiate(transformHandlePrefab).GetComponent<Handle>();
             SetLayerRecursively(transformHandle.gameObject, _handleLayer);
             transformHandle.Enable(ghost.transform);
+            if (settings != null)
+            {
+                transformHandle.ApplySettings(settings);
+            }
 
             var group = new TransformGroup(ghost, transformHandle);
 
@@ -247,6 +286,10 @@ namespace TransformHandles
             var transformHandle = Instantiate(transformHandlePrefab).GetComponent<Handle>();
             SetLayerRecursively(transformHandle.gameObject, _handleLayer);
             transformHandle.Enable(ghost.transform);
+            if (settings != null)
+            {
+                transformHandle.ApplySettings(settings);
+            }
 
             var group = new TransformGroup(ghost, transformHandle);
             _handleGroupMap.Add(transformHandle, group);
@@ -306,6 +349,14 @@ namespace TransformHandles
             }
 
             _handleGroupMap.Remove(handle);
+            if (_draggingHandle != null && _draggingHandle.ParentHandle == handle)
+            {
+                _draggingHandle = null;
+            }
+            if (_previousAxis != null && _previousAxis.ParentHandle == handle)
+            {
+                ClearHoverState();
+            }
             handle.Disable();
 
             foreach (var target in group.Transforms)
@@ -346,7 +397,41 @@ namespace TransformHandles
             _handleGroupMap.Clear();
             _ghostGroupMap.Clear();
             _transformHashSet.Clear();
+            _draggingHandle = null;
+            ClearHoverState();
             _handleActive = false;
+        }
+
+        private void ApplySettingsToAllHandles(TransformHandleSettings targetSettings)
+        {
+            if (targetSettings == null || _handleGroupMap == null) return;
+
+            foreach (var handle in _handleGroupMap.Keys)
+            {
+                if (handle != null)
+                {
+                    handle.ApplySettings(targetSettings);
+                }
+            }
+        }
+
+        private void ClearHoverState()
+        {
+            var previous = _previousAxis;
+            if (previous != null)
+            {
+                previous.SetDefaultColor();
+                previous.SetHoverVisual(false);
+            }
+
+            var hadHovered = !ReferenceEquals(previous, null) || !ReferenceEquals(_hoveredHandle, null);
+            _previousAxis = null;
+            _hoveredHandle = null;
+
+            if (hadHovered)
+            {
+                OnHoveredComponentChanged?.Invoke(null);
+            }
         }
 
         /// <summary>
@@ -525,19 +610,29 @@ namespace TransformHandles
             }
         }
 
-        protected virtual void HandleOverEffect(HandleBase handleBase)
+        protected internal virtual void HandleOverEffect(HandleBase handleBase)
         {
-            if (_draggingHandle == null && _previousAxis != null && _previousAxis != handleBase)
+            var previous = _previousAxis;
+            if (_draggingHandle == null && previous != null && previous != handleBase)
             {
-                _previousAxis.SetDefaultColor();
+                previous.SetDefaultColor();
+                previous.SetHoverVisual(false);
             }
 
             if (handleBase != null && _draggingHandle == null)
             {
                 handleBase.SetColor(HighlightColorValue);
+                handleBase.SetHoverVisual(true, hoverScaleMultiplier);
             }
 
+            var changed = !ReferenceEquals(previous, handleBase);
             _previousAxis = handleBase;
+            _hoveredHandle = handleBase;
+
+            if (changed)
+            {
+                OnHoveredComponentChanged?.Invoke(handleBase);
+            }
         }
 
         protected virtual void MouseInput()

@@ -17,6 +17,9 @@ namespace TransformHandles
         private Vector3 _uniformScaleDirection;
         private Material _cubeMaterial;
 
+        /// <inheritdoc/>
+        protected override Color InitialDefaultColor => defaultColor;
+
         /// <summary>
         /// Initializes the global scale component.
         /// </summary>
@@ -26,11 +29,12 @@ namespace TransformHandles
         {
             ParentHandle = handle;
             _axis = axis;
-            DefaultColor = defaultColor;
+            SyncDefaultColor(defaultColor);
 
             // Instantiate the material once; Initialize is re-runnable via Handle.ChangeAxes
             // and MeshRenderer.material allocates a new instance on every access.
             if (_cubeMaterial == null) _cubeMaterial = cubeMeshRenderer.material;
+            if (!IsHovered) SetDefaultColor();
         }
 
         /// <inheritdoc/>
@@ -94,13 +98,13 @@ namespace TransformHandles
         /// <inheritdoc/>
         public override void SetColor(Color color)
         {
-            if (_cubeMaterial.color != color) _cubeMaterial.color = color;
+            if (_cubeMaterial != null && _cubeMaterial.color != color) _cubeMaterial.color = color;
         }
 
         /// <inheritdoc/>
         public override void SetDefaultColor()
         {
-            if (_cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
+            if (_cubeMaterial != null && _cubeMaterial.color != DefaultColor) _cubeMaterial.color = DefaultColor;
         }
 
         private float GetActiveScaleSnap()

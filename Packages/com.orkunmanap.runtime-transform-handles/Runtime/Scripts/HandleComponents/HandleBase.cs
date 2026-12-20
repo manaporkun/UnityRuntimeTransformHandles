@@ -19,14 +19,34 @@ namespace TransformHandles
         /// <summary>The parent handle that owns this component.</summary>
         public Handle ParentHandle { get; protected set; }
 
+        /// <summary>
+        /// Human-readable non-color label identifying this control (for example, "Position: X" or "Scale: Uniform").
+        /// Populated during handle initialization and cached to avoid per-frame allocations.
+        /// </summary>
+        public string AxisLabel { get; private set; } = string.Empty;
+
+        /// <summary>
+        /// Semantic axis or plane role for this handle component.
+        /// </summary>
+        public HandleAxisRole AxisRole { get; private set; } = HandleAxisRole.None;
+
+        /// <summary>Whether this handle component is currently showing its hover visual state.</summary>
+        public bool IsHovered { get; private set; }
+
         /// <summary>The default color of this handle component.</summary>
         protected Color DefaultColor;
+
+        /// <summary>Whether a runtime base color override has been applied via <see cref="SetBaseColor"/>.</summary>
+        protected bool HasCustomBaseColor { get; private set; }
 
         /// <summary>The material used for rendering this component.</summary>
         protected Material Material;
 
         /// <summary>The point where the interaction started.</summary>
         protected Vector3 HitPoint;
+
+        private bool _hasBaseLocalScale;
+        private Vector3 _baseLocalScale;
 
         /// <summary>The change in value during interaction.</summary>
         public float Delta { get; set; }
@@ -35,12 +55,98 @@ namespace TransformHandles
         [Obsolete("Use Delta instead.")]
         public float delta { get => Delta; set => Delta = value; }
 
+        /// <summary>
+        /// The serialized initial default color configured on this component.
+        /// Subclasses override this so <see cref="SetBaseColor"/> can preserve prefab alpha
+        /// even before <c>Initialize</c> has run.
+        /// </summary>
+        protected virtual Color InitialDefaultColor => DefaultColor;
+
+        protected virtual void OnDisable()
+        {
+            SetHoverVisual(false);
+        }
+
         protected virtual void OnDestroy()
         {
             // Clear event subscribers to prevent memory leaks
             InteractionStart = null;
             InteractionEnd = null;
             InteractionUpdate = null;
+        }
+
+        /// <summary>
+        /// Assigns cached axis metadata during handle initialization.
+        /// </summary>
+        /// <param name="axisLabel">Human-readable label for this control.</param>
+        /// <param name="axisRole">Semantic axis or plane role.</param>
+        internal void SetAxisMetadata(string axisLabel, HandleAxisRole axisRole)
+        {
+            AxisLabel = axisLabel ?? string.Empty;
+            AxisRole = axisRole;
+        }
+
+        /// <summary>
+        /// Synchronizes <see cref="DefaultColor"/> from the component's serialized default color
+        /// unless a runtime base color has already been applied via <see cref="SetBaseColor"/>.
+        /// </summary>
+        /// <param name="serializedDefaultColor">The prefab/serialized default color.</param>
+        protected void SyncDefaultColor(Color serializedDefaultColor)
+        {
+            if (!HasCustomBaseColor)
+            {
+                DefaultColor = serializedDefaultColor;
+            }
+        }
+
+        /// <summary>
+        /// Updates the base/default color of this handle component at runtime and persists it
+        /// across subsequent <c>Initialize</c> rebuilds.
+        /// </summary>
+        /// <param name="color">The new base color.</param>
+        /// <param name="preserveAlpha">When true, retains the component's existing alpha channel.</param>
+        public virtual void SetBaseColor(Color color, bool preserveAlpha = true)
+        {
+            if (preserveAlpha)
+            {
+                color.a = HasCustomBaseColor ? DefaultColor.a : InitialDefaultColor.a;
+            }
+
+            DefaultColor = color;
+            HasCustomBaseColor = true;
+
+            if (!IsHovered)
+            {
+                SetDefaultColor();
+            }
+        }
+
+        /// <summary>
+        /// Applies or clears the non-color hover visual cue (scale emphasis) on this component,
+        /// restoring the exact original local scale when hover ends or the component is disabled.
+        /// </summary>
+        /// <param name="isHovered">Whether the component is currently hovered.</param>
+        /// <param name="hoverScaleMultiplier">Scale multiplier applied while hovered (default 1.1x).</param>
+        public virtual void SetHoverVisual(bool isHovered, float hoverScaleMultiplier = 1.1f)
+        {
+            if (isHovered == IsHovered) return;
+
+            if (isHovered)
+            {
+                _baseLocalScale = transform.localScale;
+                _hasBaseLocalScale = true;
+                IsHovered = true;
+                transform.localScale = _baseLocalScale * hoverScaleMultiplier;
+            }
+            else
+            {
+                IsHovered = false;
+                if (_hasBaseLocalScale)
+                {
+                    transform.localScale = _baseLocalScale;
+                    _hasBaseLocalScale = false;
+                }
+            }
         }
 
         /// <summary>

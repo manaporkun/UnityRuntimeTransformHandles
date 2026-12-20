@@ -50,6 +50,11 @@ namespace TransformHandles
         {
             _parentHandle = handle;
 
+            if (_xAxis != null) _xAxis.SetAxisMetadata("Scale: X", HandleAxisRole.X);
+            if (_yAxis != null) _yAxis.SetAxisMetadata("Scale: Y", HandleAxisRole.Y);
+            if (_zAxis != null) _zAxis.SetAxisMetadata("Scale: Z", HandleAxisRole.Z);
+            if (_globalScale != null) _globalScale.SetAxisMetadata("Scale: Uniform", HandleAxisRole.Uniform);
+
             var hasX = handle.Axes.HasAxis(HandleAxes.X);
             var hasY = handle.Axes.HasAxis(HandleAxes.Y);
             var hasZ = handle.Axes.HasAxis(HandleAxes.Z);
@@ -77,6 +82,14 @@ namespace TransformHandles
                     _globalScaleSubscribed = true;
                 }
             }
+        }
+
+        internal void ApplyAppearance(HandleAppearance appearance)
+        {
+            if (_xAxis != null) _xAxis.SetBaseColor(appearance.xAxisColor, preserveAlpha: true);
+            if (_yAxis != null) _yAxis.SetBaseColor(appearance.yAxisColor, preserveAlpha: true);
+            if (_zAxis != null) _zAxis.SetBaseColor(appearance.zAxisColor, preserveAlpha: true);
+            if (_globalScale != null) _globalScale.SetBaseColor(appearance.globalColor, preserveAlpha: true);
         }
 
         private void OnDestroy()
