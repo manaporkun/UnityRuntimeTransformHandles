@@ -181,7 +181,8 @@ namespace TransformHandles.Tests
 
             Assert.IsNotEmpty(ownedMaterials);
 
-            _manager.RemoveHandle(handle);
+            // DestroyAllHandles calls DestroyImmediate on the handle GameObject, invoking HandleBase.OnDestroy.
+            _manager.DestroyAllHandles();
 
             // Allow Unity's deferred Destroy(material) calls from OnDestroy to execute.
             yield return null;
@@ -231,7 +232,7 @@ namespace TransformHandles.Tests
             Assert.AreEqual(defaultColor, externalMaterial.color,
                 "External subclasses assigning HandleBase.Material must continue restoring DefaultColor");
 
-            Object.Destroy(host);
+            Object.DestroyImmediate(host);
             yield return null;
 
             Assert.IsTrue(externalMaterial != null,
