@@ -16,16 +16,6 @@ namespace TransformHandles
         [SerializeField] private float topThickness;
         [SerializeField] private int sideCount;
 
-        protected override void Awake()
-        {
-            // TubeColliderController uses local transform by default
-            if (colliderTransform == null)
-            {
-                colliderTransform = transform;
-            }
-            base.Awake();
-        }
-
         protected override void UpdateCollider()
         {
             var mesh = MeshUtils.CreateTube(

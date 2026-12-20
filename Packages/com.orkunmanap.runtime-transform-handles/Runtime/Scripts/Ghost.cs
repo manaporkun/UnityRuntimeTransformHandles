@@ -42,16 +42,6 @@ namespace TransformHandles
         }
 
         /// <summary>
-        /// Resets the ghost's transform to default values (zero position, identity rotation, unit scale).
-        /// </summary>
-        internal void ResetGhostTransform()
-        {
-            GhostTransform.position = Vector3.zero;
-            GhostTransform.rotation = Quaternion.identity;
-            GhostTransform.localScale = Vector3.one;
-        }
-
-        /// <summary>
         /// Called when interaction starts. Stores the initial transform state for delta calculations.
         /// </summary>
         internal virtual void OnInteractionStart()

@@ -116,13 +116,6 @@ namespace TransformHandles
             _biTangent = Vector3.Cross(_rotatedAxis, _tangent);
         }
 
-        /// <inheritdoc/>
-        public override void EndInteraction()
-        {
-            base.EndInteraction();
-            Delta = 0;
-        }
-
         private void DrawArc()
         {
             Graphics.DrawMesh(_arcMesh, Matrix4x4.identity, arcMaterial, gameObject.layer);

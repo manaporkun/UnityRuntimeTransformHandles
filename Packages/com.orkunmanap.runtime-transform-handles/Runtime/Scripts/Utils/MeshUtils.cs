@@ -747,7 +747,6 @@ namespace TransformHandles.Utils
 				{
 					var currSide = side == sideCount ? 0 : side;
 
-					Vector3.Cross(r1, Vector3.up);
 					var t2 = (float) currSide / sideCount * _2pi;
 					var r2 = Quaternion.AngleAxis(-t1 * Mathf.Rad2Deg, Vector3.up) *
 					         new Vector3(Mathf.Sin(t2) * thickness, Mathf.Cos(t2) * thickness);
