@@ -109,6 +109,9 @@ namespace TransformHandles
         private int _handleLayer = -1;
         private bool _cameraMissingLogged;
 
+        internal int GhostCreationCount { get; private set; }
+        internal int HandleCreationCount { get; private set; }
+
         private void OnEnable()
         {
             SceneManager.activeSceneChanged += OnActiveSceneChanged;
@@ -203,6 +206,7 @@ namespace TransformHandles
             ghost.Initialize();
 
             var transformHandle = Instantiate(transformHandlePrefab).GetComponent<Handle>();
+            HandleCreationCount++;
             SetLayerRecursively(transformHandle.gameObject, _handleLayer);
             transformHandle.Enable(ghost.transform);
 
@@ -235,6 +239,28 @@ namespace TransformHandles
             if (targets == null) throw new ArgumentNullException(nameof(targets));
             if (targets.Count == 0) throw new ArgumentException("Target list is empty.", nameof(targets));
 
+            var candidates = new HashSet<Transform>();
+            for (var i = 0; i < targets.Count; i++)
+            {
+                var target = targets[i];
+                if (target == null)
+                {
+                    Debug.LogWarning("Cannot add null transform to group.");
+                    continue;
+                }
+
+                if (_transformHashSet.Contains(target) || !candidates.Add(target))
+                {
+                    Debug.LogWarning($"TransformHandles: {target} already has a handle.");
+                    return null;
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
             var ghost = CreateGhost();
             if (ghost == null)
             {
@@ -245,6 +271,7 @@ namespace TransformHandles
             ghost.Initialize();
 
             var transformHandle = Instantiate(transformHandlePrefab).GetComponent<Handle>();
+            HandleCreationCount++;
             SetLayerRecursively(transformHandle.gameObject, _handleLayer);
             transformHandle.Enable(ghost.transform);
 
@@ -252,19 +279,22 @@ namespace TransformHandles
             _handleGroupMap.Add(transformHandle, group);
             _ghostGroupMap.Add(ghost, group);
 
-            foreach (var target in targets)
+            group.AddValidatedCandidates(candidates, out var addedTransforms, out _);
+
+            if (addedTransforms == null || addedTransforms.Count == 0)
             {
-                if (_transformHashSet.Contains(target))
-                {
-                    Debug.LogWarning($"TransformHandles: {target} already has a handle.");
-                    // Tear down maps + ghost (and roll back already-added targets) before
-                    // destroying the GameObject so no orphan state leaks.
-                    RemoveHandle(transformHandle);
-                    DestroyHandle(transformHandle);
-                    return null;
-                }
-                AddTarget(target, transformHandle);
+                RemoveHandle(transformHandle);
+                DestroyHandle(transformHandle);
+                return null;
             }
+
+            for (var i = 0; i < addedTransforms.Count; i++)
+            {
+                _transformHashSet.Add(addedTransforms[i]);
+            }
+
+            var averagePosRotScale = group.GetAveragePosRotScale();
+            group.GroupGhost.UpdateGhostTransform(averagePosRotScale);
 
             _handleActive = true;
 
@@ -284,6 +314,8 @@ namespace TransformHandles
             {
                 ghost = Instantiate(ghostPrefab).GetComponent<Ghost>();
             }
+
+            if (ghost != null) GhostCreationCount++;
 
             return ghost;
         }
@@ -368,11 +400,19 @@ namespace TransformHandles
             if (!_handleGroupMap.TryGetValue(handle, out var group))
                 throw new InvalidOperationException("Handle is not managed by this TransformHandleManager.");
 
-            var targetAdded = group.AddTransform(target);
+            var targetAdded = group.AddTransform(target, out var removedTargets);
             if (!targetAdded)
             {
                 Debug.LogWarning($"TransformHandles: {target} is relative to the selected ones.");
                 return false;
+            }
+
+            if (removedTargets != null)
+            {
+                for (var i = 0; i < removedTargets.Count; i++)
+                {
+                    _transformHashSet.Remove(removedTargets[i]);
+                }
             }
 
             var averagePosRotScale = group.GetAveragePosRotScale();
@@ -381,6 +421,62 @@ namespace TransformHandles
             _transformHashSet.Add(target);
 
             return true;
+        }
+
+        /// <summary>
+        /// Adds multiple target transforms to an existing handle in a single batch, filtering
+        /// redundant descendants and updating the ghost pivot once.
+        /// </summary>
+        /// <param name="targets">The target transforms to add.</param>
+        /// <param name="handle">The handle to add the targets to.</param>
+        /// <returns>The number of targets added to the handle.</returns>
+        public int AddTargets(IEnumerable<Transform> targets, Handle handle)
+        {
+            if (targets == null) throw new ArgumentNullException(nameof(targets));
+            if (handle == null) throw new ArgumentNullException(nameof(handle));
+
+            if (!_handleGroupMap.TryGetValue(handle, out var group))
+                throw new InvalidOperationException("Handle is not managed by this TransformHandleManager.");
+
+            var candidates = new HashSet<Transform>();
+            foreach (var target in targets)
+            {
+                if (target == null)
+                {
+                    Debug.LogWarning("Cannot add null transform to group.");
+                    continue;
+                }
+
+                if (_transformHashSet.Contains(target) || !candidates.Add(target))
+                {
+                    Debug.LogWarning($"TransformHandles: {target} already has a handle.");
+                    continue;
+                }
+            }
+
+            if (candidates.Count == 0) return 0;
+
+            group.AddValidatedCandidates(candidates, out var addedTransforms, out var removedTransforms);
+
+            if (addedTransforms == null || addedTransforms.Count == 0) return 0;
+
+            if (removedTransforms != null)
+            {
+                for (var i = 0; i < removedTransforms.Count; i++)
+                {
+                    _transformHashSet.Remove(removedTransforms[i]);
+                }
+            }
+
+            for (var i = 0; i < addedTransforms.Count; i++)
+            {
+                _transformHashSet.Add(addedTransforms[i]);
+            }
+
+            var averagePosRotScale = group.GetAveragePosRotScale();
+            group.GroupGhost.UpdateGhostTransform(averagePosRotScale);
+
+            return addedTransforms.Count;
         }
 
         /// <summary>
@@ -426,6 +522,12 @@ namespace TransformHandles
             if (_handleGroupMap != null && _handleGroupMap.TryGetValue(handle, out var group))
                 return group.Transforms;
             return System.Array.Empty<Transform>();
+        }
+
+        internal TransformGroup GetGroup(Handle handle)
+        {
+            if (handle == null || _handleGroupMap == null) return null;
+            return _handleGroupMap.TryGetValue(handle, out var group) ? group : null;
         }
 
         protected virtual void Update()

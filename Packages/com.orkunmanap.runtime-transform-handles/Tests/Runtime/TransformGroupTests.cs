@@ -240,5 +240,162 @@ namespace TransformHandles.Tests
             Assert.That(Vector3.Distance(cube.localScale, new Vector3(2f, 2f, 2f)), Is.LessThan(1e-3f));
             Assert.That(Vector3.Distance(cube.position, new Vector3(3f, 0f, 0f)), Is.LessThan(1e-3f));
         }
+
+        [Test]
+        public void AddTransforms_parent_before_child_retains_only_parent()
+        {
+            var grandparent = NewObject("grandparent", new Vector3(1f, 0f, 0f)).transform;
+            var parent = NewObject("parent").transform;
+            var child = NewObject("child").transform;
+            parent.SetParent(grandparent);
+            child.SetParent(parent);
+
+            var group = NewGroup();
+            var added = group.AddTransforms(new[] { grandparent, parent, child });
+
+            Assert.AreEqual(1, added);
+            Assert.AreEqual(1, group.Transforms.Count);
+            Assert.IsTrue(group.Transforms.Contains(grandparent));
+            Assert.IsFalse(group.Transforms.Contains(parent));
+            Assert.IsFalse(group.Transforms.Contains(child));
+        }
+
+        [Test]
+        public void AddTransforms_child_before_parent_retains_only_parent()
+        {
+            var grandparent = NewObject("grandparent", new Vector3(1f, 0f, 0f)).transform;
+            var parent = NewObject("parent").transform;
+            var child = NewObject("child").transform;
+            parent.SetParent(grandparent);
+            child.SetParent(parent);
+
+            var group = NewGroup();
+            var added = group.AddTransforms(new[] { child, parent, grandparent });
+
+            Assert.AreEqual(1, added);
+            Assert.AreEqual(1, group.Transforms.Count);
+            Assert.IsTrue(group.Transforms.Contains(grandparent));
+            Assert.IsFalse(group.Transforms.Contains(parent));
+            Assert.IsFalse(group.Transforms.Contains(child));
+        }
+
+        [Test]
+        public void AddTransforms_adding_parent_replaces_multiple_existing_children_and_syncs_maps()
+        {
+            var parent = NewObject("parent").transform;
+            var childA = NewObject("childA").transform;
+            var childB = NewObject("childB").transform;
+            var unrelated = NewObject("unrelated").transform;
+            childA.SetParent(parent);
+            childB.SetParent(parent);
+
+            var group = NewGroup();
+            group.AddTransforms(new[] { childA, childB, unrelated });
+            Assert.AreEqual(3, group.Transforms.Count);
+
+            var added = group.AddTransforms(new[] { parent }, out var addedList, out var removedList);
+
+            Assert.AreEqual(1, added);
+            Assert.AreEqual(2, group.Transforms.Count);
+            Assert.IsTrue(group.Transforms.Contains(parent));
+            Assert.IsTrue(group.Transforms.Contains(unrelated));
+            Assert.IsFalse(group.Transforms.Contains(childA));
+            Assert.IsFalse(group.Transforms.Contains(childB));
+
+            Assert.AreEqual(2, group.RenderersMap.Count);
+            Assert.AreEqual(2, group.BoundsMap.Count);
+            Assert.IsFalse(group.RenderersMap.ContainsKey(childA));
+            Assert.IsFalse(group.RenderersMap.ContainsKey(childB));
+            Assert.IsFalse(group.BoundsMap.ContainsKey(childA));
+            Assert.IsFalse(group.BoundsMap.ContainsKey(childB));
+
+            CollectionAssert.AreEquivalent(new[] { parent }, addedList);
+            CollectionAssert.AreEquivalent(new[] { childA, childB }, removedList);
+        }
+
+        [Test]
+        public void AddTransform_adding_parent_replaces_multiple_existing_children_and_syncs_maps()
+        {
+            var parent = NewObject("parent").transform;
+            var childA = NewObject("childA").transform;
+            var childB = NewObject("childB").transform;
+            childA.SetParent(parent);
+            childB.SetParent(parent);
+
+            var group = NewGroup();
+            Assert.IsTrue(group.AddTransform(childA));
+            Assert.IsTrue(group.AddTransform(childB));
+            Assert.IsTrue(group.AddTransform(parent, out var removed));
+
+            Assert.AreEqual(1, group.Transforms.Count);
+            Assert.IsTrue(group.Transforms.Contains(parent));
+            Assert.AreEqual(1, group.RenderersMap.Count);
+            Assert.AreEqual(1, group.BoundsMap.Count);
+            CollectionAssert.AreEquivalent(new[] { childA, childB }, removed);
+        }
+
+        [Test]
+        public void AddTransforms_skips_null_entries_and_deduplicates_candidates()
+        {
+            var a = NewObject("a").transform;
+            var b = NewObject("b").transform;
+
+            var group = NewGroup();
+            var added = group.AddTransforms(new[] { null, a, a, null, b });
+
+            Assert.AreEqual(2, added);
+            Assert.AreEqual(2, group.Transforms.Count);
+            Assert.IsTrue(group.Transforms.Contains(a));
+            Assert.IsTrue(group.Transforms.Contains(b));
+        }
+
+        [Test]
+        public void AddTransform_leaf_target_walks_only_its_own_ancestors_in_O_D()
+        {
+            const int depth = 5;
+            var group = NewGroup();
+
+            for (var i = 0; i < 50; i++)
+            {
+                var leaf = CreateChainAtDepth($"existing_{i}", depth);
+                Assert.IsTrue(group.AddTransform(leaf));
+                Assert.LessOrEqual(group.LastParentWalkSteps, depth,
+                    "Adding a leaf transform must only walk its own parent chain (O(D)) and skip descendant scans.");
+            }
+        }
+
+        [Test]
+        public void AddTransforms_1000_unrelated_targets_at_depth_5_runs_in_O_N_D()
+        {
+            const int targetCount = 1000;
+            const int depth = 5;
+            var targets = new List<Transform>(targetCount);
+
+            for (var i = 0; i < targetCount; i++)
+            {
+                targets.Add(CreateChainAtDepth($"leaf_{i}", depth));
+            }
+
+            var group = NewGroup();
+            var added = group.AddTransforms(targets);
+
+            Assert.AreEqual(targetCount, added);
+            Assert.AreEqual(targetCount, group.Transforms.Count);
+            Assert.LessOrEqual(group.LastParentWalkSteps, targetCount * depth,
+                "Batch filtering must execute at most N * D parent hops.");
+        }
+
+        private Transform CreateChainAtDepth(string leafName, int depth)
+        {
+            Transform current = null;
+            for (var d = 0; d <= depth; d++)
+            {
+                var node = NewObject(d == depth ? leafName : $"{leafName}_p{d}").transform;
+                if (current != null) node.SetParent(current);
+                current = node;
+            }
+
+            return current;
+        }
     }
 }
