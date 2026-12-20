@@ -64,6 +64,10 @@ Handles require a dedicated physics layer (default name `TransformHandle`). Crea
 | `Camera MainCamera` | Camera used for raycasting (settable; falls back to `Camera.main`). |
 | `IReadOnlyCollection<Transform> GetTargets(Handle)` | The objects a handle manipulates (live, read-only). |
 | `TransformHandleSettings Settings` | Optional settings asset (overrides serialized defaults). |
+| `bool ShortcutsEnabled` | Runtime override to enable or disable all keyboard shortcuts without mutating `Settings` (set `false` for WCAG 2.2 SC 2.1.4). |
+| `ShortcutModifier RequiredShortcutModifier` | Runtime override for modifier key(s) required alongside shortcuts (`None`, `Alt`, `Control`, `Shift`; prefer `Alt` or `Control` for WCAG 2.2 SC 2.1.4). |
+| `KeyCode PositionKey` / `RotationKey` / `ScaleKey` / `AllKey` / `SpaceToggleKey` / `PivotToggleKey` | Runtime overrides for individual shortcut key bindings without mutating `Settings`. |
+| `void ResetShortcutOverrides()` | Clears all runtime shortcut overrides and reverts to `Settings` or serialized defaults. |
 
 ### `Handle`
 
@@ -96,6 +100,7 @@ Handles require a dedicated physics layer (default name `TransformHandle`). Crea
 - `SnappingType`: `Relative, Absolute`
 - `Space`: `Self` (local), `World`
 - `Origin`: `Pivot, Center`
+- `ShortcutModifier` (`[Flags]`): `None, Alt, Control, Shift`
 
 ### `TransformHandleSettings` (ScriptableObject — `Assets > Create > Transform Handles > Settings`)
 

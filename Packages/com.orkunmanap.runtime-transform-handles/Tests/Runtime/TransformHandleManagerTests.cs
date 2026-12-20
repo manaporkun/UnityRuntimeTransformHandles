@@ -211,5 +211,238 @@ namespace TransformHandles.Tests
             Assert.AreEqual(HandleType.Rotation, handle.Type);
             Assert.AreEqual(Space.World, handle.Space);
         }
+
+        private void PressShortcut(KeyCode pressedKey, params KeyCode[] heldKeys)
+        {
+            var held = new HashSet<KeyCode>(heldKeys);
+            _manager.KeyDownProvider = k => k == pressedKey;
+            _manager.KeyHeldProvider = k => held.Contains(k);
+            _manager.ProcessKeyboardInput();
+            _manager.KeyDownProvider = null;
+            _manager.KeyHeldProvider = null;
+        }
+
+        [Test]
+        public void ShortcutsEnabled_defaults_to_true_and_disabling_blocks_keyboard_shortcuts()
+        {
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            var group = _manager.GetGroup(handle);
+            Assert.IsTrue(_manager.ShortcutsEnabled);
+
+            PressShortcut(KeyCode.E);
+            Assert.AreEqual(HandleType.Rotation, handle.Type);
+
+            _manager.ShortcutsEnabled = false;
+            var spaceBefore = handle.Space;
+            var pivotBefore = group.IsOriginOnCenter;
+
+            PressShortcut(KeyCode.W);
+            PressShortcut(KeyCode.R);
+            PressShortcut(KeyCode.A);
+            PressShortcut(KeyCode.X);
+            PressShortcut(KeyCode.Z);
+
+            Assert.AreEqual(HandleType.Rotation, handle.Type, "disabled shortcuts must not change handle type");
+            Assert.AreEqual(spaceBefore, handle.Space, "disabled shortcuts must not toggle handle space");
+            Assert.AreEqual(pivotBefore, group.IsOriginOnCenter, "disabled shortcuts must not toggle pivot mode");
+        }
+
+        [Test]
+        public void ShortcutsEnabled_override_beats_settings_asset_without_mutating_it()
+        {
+            var settings = TransformHandleSettings.CreateDefault();
+            try
+            {
+                _manager.Settings = settings;
+                var handle = _manager.CreateHandle(NewObject("target").transform);
+
+                Assert.IsTrue(settings.EnableShortcuts);
+                Assert.IsTrue(_manager.ShortcutsEnabled);
+
+                _manager.ShortcutsEnabled = false;
+
+                Assert.IsFalse(_manager.ShortcutsEnabled);
+                Assert.IsTrue(settings.EnableShortcuts, "runtime override must not mutate the TransformHandleSettings asset");
+
+                PressShortcut(KeyCode.E);
+                Assert.AreEqual(HandleType.Position, handle.Type);
+            }
+            finally
+            {
+                _manager.Settings = null;
+                Object.DestroyImmediate(settings);
+            }
+        }
+
+        [Test]
+        public void RequiredShortcutModifier_Alt_blocks_bare_keys_and_allows_left_or_right_alt()
+        {
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+            var group = _manager.GetGroup(handle);
+            var initialSpace = handle.Space;
+            var toggledSpace = initialSpace == Space.World ? Space.Self : Space.World;
+            _manager.RequiredShortcutModifier = ShortcutModifier.Alt;
+
+            // Bare keys must be ignored while Alt is required.
+            PressShortcut(KeyCode.E);
+            PressShortcut(KeyCode.R);
+            PressShortcut(KeyCode.A);
+            PressShortcut(KeyCode.X);
+            PressShortcut(KeyCode.Z);
+            Assert.AreEqual(HandleType.Position, handle.Type);
+            Assert.AreEqual(initialSpace, handle.Space);
+            Assert.IsFalse(group.IsOriginOnCenter);
+
+            // LeftAlt satisfies Alt.
+            PressShortcut(KeyCode.E, KeyCode.LeftAlt);
+            Assert.AreEqual(HandleType.Rotation, handle.Type);
+
+            // RightAlt satisfies Alt.
+            PressShortcut(KeyCode.R, KeyCode.RightAlt);
+            Assert.AreEqual(HandleType.Scale, handle.Type);
+
+            PressShortcut(KeyCode.W, KeyCode.LeftAlt);
+            Assert.AreEqual(HandleType.Position, handle.Type);
+
+            PressShortcut(KeyCode.X, KeyCode.LeftAlt);
+            Assert.AreEqual(toggledSpace, handle.Space);
+        }
+
+        [Test]
+        public void RequiredShortcutModifier_Control_Shift_and_combinations_gate_shortcuts()
+        {
+            var handle = _manager.CreateHandle(NewObject("target").transform);
+
+            _manager.RequiredShortcutModifier = ShortcutModifier.Control;
+            PressShortcut(KeyCode.E);
+            Assert.AreEqual(HandleType.Position, handle.Type);
+            PressShortcut(KeyCode.E, KeyCode.LeftControl);
+            Assert.AreEqual(HandleType.Rotation, handle.Type);
+            PressShortcut(KeyCode.R, KeyCode.RightControl);
+            Assert.AreEqual(HandleType.Scale, handle.Type);
+
+            _manager.RequiredShortcutModifier = ShortcutModifier.Shift;
+            PressShortcut(KeyCode.A);
+            Assert.AreEqual(HandleType.Scale, handle.Type);
+            PressShortcut(KeyCode.A, KeyCode.LeftShift);
+            Assert.AreEqual(HandleType.All, handle.Type);
+            PressShortcut(KeyCode.W, KeyCode.RightShift);
+            Assert.AreEqual(HandleType.Position, handle.Type);
+
+            _manager.RequiredShortcutModifier = ShortcutModifier.Alt | ShortcutModifier.Shift;
+            PressShortcut(KeyCode.E, KeyCode.LeftAlt);
+            Assert.AreEqual(HandleType.Position, handle.Type, "only Alt held must not satisfy Alt | Shift");
+            PressShortcut(KeyCode.E, KeyCode.LeftShift);
+            Assert.AreEqual(HandleType.Position, handle.Type, "only Shift held must not satisfy Alt | Shift");
+            PressShortcut(KeyCode.E, KeyCode.LeftAlt, KeyCode.RightShift);
+            Assert.AreEqual(HandleType.Rotation, handle.Type);
+        }
+
+        [Test]
+        public void Key_remapping_responds_to_new_key_and_ignores_old_key_without_mutating_settings()
+        {
+            var settings = TransformHandleSettings.CreateDefault();
+            try
+            {
+                _manager.Settings = settings;
+                var handle = _manager.CreateHandle(NewObject("target").transform);
+                var group = _manager.GetGroup(handle);
+                var initialSpace = handle.Space;
+                var toggledSpace = initialSpace == Space.World ? Space.Self : Space.World;
+
+                _manager.PositionKey = KeyCode.F1;
+                _manager.RotationKey = KeyCode.F2;
+                _manager.ScaleKey = KeyCode.F3;
+                _manager.AllKey = KeyCode.F4;
+                _manager.SpaceToggleKey = KeyCode.F5;
+                _manager.PivotToggleKey = KeyCode.F6;
+
+                // Old default bindings must no longer trigger actions.
+                PressShortcut(KeyCode.E);
+                PressShortcut(KeyCode.X);
+                PressShortcut(KeyCode.Z);
+                Assert.AreEqual(HandleType.Position, handle.Type);
+                Assert.AreEqual(initialSpace, handle.Space);
+                Assert.IsFalse(group.IsOriginOnCenter);
+
+                // New bindings must trigger every action.
+                PressShortcut(KeyCode.F2);
+                Assert.AreEqual(HandleType.Rotation, handle.Type);
+                PressShortcut(KeyCode.F3);
+                Assert.AreEqual(HandleType.Scale, handle.Type);
+                PressShortcut(KeyCode.F4);
+                Assert.AreEqual(HandleType.All, handle.Type);
+                PressShortcut(KeyCode.F1);
+                Assert.AreEqual(HandleType.Position, handle.Type);
+                PressShortcut(KeyCode.F5);
+                Assert.AreEqual(toggledSpace, handle.Space);
+                PressShortcut(KeyCode.F6);
+                Assert.IsTrue(group.IsOriginOnCenter);
+
+                // Settings asset must remain untouched.
+                Assert.AreEqual(KeyCode.W, settings.PositionKey);
+                Assert.AreEqual(KeyCode.E, settings.RotationKey);
+                Assert.AreEqual(KeyCode.R, settings.ScaleKey);
+                Assert.AreEqual(KeyCode.A, settings.AllKey);
+                Assert.AreEqual(KeyCode.X, settings.SpaceToggleKey);
+                Assert.AreEqual(KeyCode.Z, settings.PivotToggleKey);
+            }
+            finally
+            {
+                _manager.Settings = null;
+                Object.DestroyImmediate(settings);
+            }
+        }
+
+        [Test]
+        public void ResetShortcutOverrides_restores_settings_and_serialized_defaults()
+        {
+            var settings = TransformHandleSettings.CreateDefault();
+            try
+            {
+                _manager.Settings = settings;
+                _manager.ShortcutsEnabled = false;
+                _manager.RequiredShortcutModifier = ShortcutModifier.Alt;
+                _manager.PositionKey = KeyCode.Alpha1;
+                _manager.RotationKey = KeyCode.Alpha2;
+                _manager.ScaleKey = KeyCode.Alpha3;
+                _manager.AllKey = KeyCode.Alpha4;
+                _manager.SpaceToggleKey = KeyCode.Alpha5;
+                _manager.PivotToggleKey = KeyCode.Alpha6;
+
+                _manager.ResetShortcutOverrides();
+
+                Assert.AreEqual(settings.EnableShortcuts, _manager.ShortcutsEnabled);
+                Assert.AreEqual(settings.RequiredShortcutModifier, _manager.RequiredShortcutModifier);
+                Assert.AreEqual(settings.PositionKey, _manager.PositionKey);
+                Assert.AreEqual(settings.RotationKey, _manager.RotationKey);
+                Assert.AreEqual(settings.ScaleKey, _manager.ScaleKey);
+                Assert.AreEqual(settings.AllKey, _manager.AllKey);
+                Assert.AreEqual(settings.SpaceToggleKey, _manager.SpaceToggleKey);
+                Assert.AreEqual(settings.PivotToggleKey, _manager.PivotToggleKey);
+
+                // Also verify fallback to serialized defaults when Settings is null.
+                _manager.Settings = null;
+                _manager.ShortcutsEnabled = false;
+                _manager.RequiredShortcutModifier = ShortcutModifier.Control;
+                _manager.PositionKey = KeyCode.F1;
+
+                _manager.ResetShortcutOverrides();
+
+                Assert.IsTrue(_manager.ShortcutsEnabled);
+                Assert.AreEqual(ShortcutModifier.None, _manager.RequiredShortcutModifier);
+                Assert.AreEqual(KeyCode.W, _manager.PositionKey);
+                Assert.AreEqual(KeyCode.E, _manager.RotationKey);
+                Assert.AreEqual(KeyCode.R, _manager.ScaleKey);
+                Assert.AreEqual(KeyCode.A, _manager.AllKey);
+                Assert.AreEqual(KeyCode.X, _manager.SpaceToggleKey);
+                Assert.AreEqual(KeyCode.Z, _manager.PivotToggleKey);
+            }
+            finally
+            {
+                _manager.Settings = null;
+                Object.DestroyImmediate(settings);
+            }
+        }
     }
 }
